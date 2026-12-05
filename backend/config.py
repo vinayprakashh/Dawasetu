@@ -18,10 +18,18 @@ class Settings:
     openai_vision_model: str
     scan_max_bytes: int
     scan_timeout_seconds: float
+    allowed_origins: tuple[str, ...]
     audio_dir: Path
     brands_path: Path
     generics_path: Path
     kendras_path: Path
+
+
+def _parse_csv_env(name: str) -> tuple[str, ...]:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return ()
+    return tuple(item.strip().rstrip("/") for item in raw.split(",") if item.strip())
 
 
 def _parse_int_env(name: str, default: int) -> int:
@@ -55,6 +63,7 @@ def get_settings() -> Settings:
         openai_vision_model=os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         scan_max_bytes=_parse_int_env("SCAN_MAX_BYTES", 10 * 1024 * 1024),
         scan_timeout_seconds=_parse_float_env("SCAN_TIMEOUT_SECONDS", 25.0),
+        allowed_origins=_parse_csv_env("ALLOWED_ORIGINS"),
         audio_dir=BACKEND_DIR / "audio",
         brands_path=BACKEND_DIR / "brands.csv",
         generics_path=BACKEND_DIR / "generics.csv",

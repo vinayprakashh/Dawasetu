@@ -80,3 +80,24 @@ npm run build
 ```
 
 Open `http://127.0.0.1:5173` (or `http://localhost:5173`) in your browser while the backend is running on port `8000`.
+
+## Free Deployment (Backend on Hugging Face Docker Spaces + Frontend on Vercel)
+
+### 1. Deploy Backend on Hugging Face Docker Spaces
+1. Create a new Space on Hugging Face (`sdk: Docker`, Blank template, Public or Private).
+2. In your Space settings (**Variables and secrets**), add a Secret:
+   - `GEMINI_API_KEY` = your Gemini API key
+   - *(Optional)* `ALLOWED_ORIGINS` = comma-separated custom frontend domains (`https://*.vercel.app` and `localhost` are allowed automatically)
+3. Push this repository (uses root [Dockerfile](Dockerfile) and [.dockerignore](.dockerignore)) or push the `backend/` folder contents (uses [backend/Dockerfile](backend/Dockerfile) and [backend/.dockerignore](backend/.dockerignore)) to your Space. Ensure your Space `README.md` header includes:
+   ```yaml
+   sdk: docker
+   app_port: 7860
+   ```
+4. Once built, copy your Space's direct container URL (format: `https://<hf-username>-<space-name>.hf.space` — verify `/health` returns `{"status":"ok"}`).
+
+### 2. Deploy Frontend on Vercel
+1. Import `vkvarun719/Dawasetu` in Vercel.
+2. Set **Root Directory** to `frontend` (Framework Preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`; [frontend/vercel.json](frontend/vercel.json) is included for SPA rewrites).
+3. Under **Environment Variables**, add:
+   - `VITE_API_BASE_URL` = `https://<hf-username>-<space-name>.hf.space` *(no trailing slash)*
+4. Deploy — your Vercel site (`https://<project>.vercel.app`) is live and connected.

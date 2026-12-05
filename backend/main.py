@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,25 +19,47 @@ from matcher import (
     match_scan_candidates,
     search_brands,
     search_kendras,
+    warm_brand_index,
 )
 from scanner import ScanError, extract_strip_info
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Pre-load CSV catalogs and warm the search index on server startup."""
+    settings = _active_settings()
+    try:
+        brands = load_brands(settings.brands_path)
+        warm_brand_index(brands)
+        load_generics(settings.generics_path)
+        load_kendras(settings.kendras_path)
+    except Exception:
+        # Keep app importable even in isolated test contexts with custom CSV paths.
+        pass
+    yield
+
 
 app = FastAPI(
     title="DawaSetu API",
     description="Backend API for DawaSetu medicine strip lookup and Jan Aushadhi generic comparison.",
     version="0.2.0",
+    lifespan=lifespan,
 )
 
-# Allow local development frontends (Vite / Stitch preview / React dev servers).
+_startup_settings = get_settings()
+_cors_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    *_startup_settings.allowed_origins,
+]
+
+# Allow local dev servers, Vercel deployments (*.vercel.app), and any ALLOWED_ORIGINS entries.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origins=_cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://[a-zA-Z0-9-]+\.vercel\.app$",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

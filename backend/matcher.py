@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import calendar
+from collections import defaultdict
+from dataclasses import dataclass
 import re
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
@@ -10,6 +12,8 @@ from typing import Any
 from data_loader import BrandRecord, GenericRecord, KendraRecord
 
 WARNING_TEXT = "Ask a doctor or pharmacist before switching"
+_WORD_RE = re.compile(r"[a-z]+")
+_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 
 _UNIT_WORDS = frozenset(
     {
@@ -39,9 +43,23 @@ _FORM_ALIASES = {
     "cap": "capsule",
     "caps": "capsule",
     "sr tablets": "sr tablet",
+    "tablet sr": "sr tablet",
     "er tablets": "er tablet",
+    "tablet er": "er tablet",
     "dt tablets": "dt tablet",
+    "tablet dt": "dt tablet",
     "pr tablets": "pr tablet",
+    "tablet pr": "pr tablet",
+    "cr tablets": "cr tablet",
+    "tablet cr": "cr tablet",
+    "mr tablets": "mr tablet",
+    "tablet mr": "mr tablet",
+    "md tablets": "md tablet",
+    "tablet md": "md tablet",
+    "dr tablets": "dr tablet",
+    "tablet dr": "dr tablet",
+    "sr capsules": "sr capsule",
+    "capsule sr": "sr capsule",
 }
 
 _MONTH_MAP = {
@@ -101,11 +119,11 @@ def normalize_form(form: str) -> str:
 
 
 def _extract_numbers(value: str) -> list[str]:
-    return re.findall(r"\d+(?:\.\d+)?", value)
+    return _NUM_RE.findall(value)
 
 
 def _extract_word_tokens(value: str) -> list[str]:
-    tokens = re.findall(r"[a-z]+", normalize_text(value))
+    tokens = _WORD_RE.findall(normalize_text(value))
     return [tok for tok in tokens if tok not in _UNIT_WORDS]
 
 
@@ -137,6 +155,163 @@ def candidate_to_dict(record: BrandRecord) -> dict[str, str]:
     }
 
 
+@dataclass
+class _BrandCatalogIndex:
+    entries: list[tuple[BrandRecord, str, tuple[str, ...], tuple[str, ...], frozenset[str]]]
+    id_map: dict[str, BrandRecord]
+    prefix_all: dict[str, list[int]]
+    prefix_brand: dict[str, list[int]]
+    num_bs: dict[str, list[int]]
+
+
+_CATALOG_INDEX_CACHE: dict[tuple[int, str, str, str], _BrandCatalogIndex] = {}
+
+
+def _append_unique_sorted(bucket_map: dict[str, list[int]], key: str, idx: int) -> None:
+    lst = bucket_map.get(key)
+    if lst is None:
+        bucket_map[key] = [idx]
+    elif lst[-1] != idx:
+        lst.append(idx)
+
+
+def _get_brand_index(brands: list[BrandRecord]) -> _BrandCatalogIndex | None:
+    n = len(brands)
+    if n <= 100:
+        return None
+    key = (n, brands[0].id, brands[n // 2].id, brands[-1].id)
+    cached = _CATALOG_INDEX_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    entries: list[tuple[BrandRecord, str, tuple[str, ...], tuple[str, ...], frozenset[str]]] = []
+    id_map: dict[str, BrandRecord] = {}
+    prefix_all: dict[str, list[int]] = {}
+    prefix_brand: dict[str, list[int]] = {}
+    num_bs: dict[str, list[int]] = {}
+    unit_words = _UNIT_WORDS
+    word_re = _WORD_RE
+    num_re = _NUM_RE
+
+    for idx, record in enumerate(brands):
+        brand_low = " ".join(record.brand.lower().split())
+        salt_low = record.salt.lower()
+        strength_low = record.strength.lower()
+
+        raw_brand_words = tuple(w for w in word_re.findall(brand_low) if w not in unit_words)
+        raw_strength_words = [w for w in word_re.findall(strength_low) if w not in unit_words]
+        raw_salt_words = [w for w in word_re.findall(salt_low) if w not in unit_words]
+
+        bs_words = raw_brand_words + tuple(raw_strength_words)
+        all_words = bs_words + tuple(raw_salt_words)
+
+        bs_nums_list = num_re.findall(f"{brand_low} {strength_low}")
+        bs_nums = frozenset(bs_nums_list)
+
+        entries.append((record, brand_low, bs_words, all_words, bs_nums))
+        id_map[record.id] = record
+
+        for w in raw_brand_words:
+            wlen = len(w)
+            if wlen >= 2:
+                for plen in (2, 3, 4):
+                    if wlen >= plen:
+                        _append_unique_sorted(prefix_brand, w[:plen], idx)
+
+        for w in all_words:
+            wlen = len(w)
+            if wlen >= 2:
+                for plen in (2, 3, 4):
+                    if wlen >= plen:
+                        _append_unique_sorted(prefix_all, w[:plen], idx)
+
+        for num in bs_nums:
+            _append_unique_sorted(num_bs, num, idx)
+
+    index = _BrandCatalogIndex(
+        entries=entries,
+        id_map=id_map,
+        prefix_all=prefix_all,
+        prefix_brand=prefix_brand,
+        num_bs=num_bs,
+    )
+    _CATALOG_INDEX_CACHE.clear()
+    _CATALOG_INDEX_CACHE[key] = index
+    return index
+
+
+def warm_brand_index(brands: list[BrandRecord]) -> None:
+    """Pre-build the in-memory brand search index at startup."""
+    _get_brand_index(brands)
+
+
+def _intersect_buckets(buckets: list[list[int]]) -> set[int]:
+    buckets.sort(key=len)
+    common = set(buckets[0])
+    for b in buckets[1:]:
+        common.intersection_update(b)
+        if not common:
+            break
+    return common
+
+
+def _search_brands_indexed(
+    q_norm: str,
+    q_words: list[str],
+    q_numbers: list[str],
+    index: _BrandCatalogIndex,
+    limit: int,
+) -> list[BrandRecord]:
+    buckets: list[list[int]] = []
+    for num in q_numbers:
+        bucket = index.num_bs.get(num)
+        if not bucket:
+            return []
+        buckets.append(bucket)
+    for qw in q_words:
+        if len(qw) >= 2:
+            bucket = index.prefix_all.get(qw[: min(4, len(qw))])
+            if not bucket:
+                return []
+            buckets.append(bucket)
+
+    candidate_indices: Any = (
+        _intersect_buckets(buckets) if buckets else range(len(index.entries))
+    )
+    if not candidate_indices:
+        return []
+
+    scored: list[tuple[int, str, BrandRecord]] = []
+    for idx in candidate_indices:
+        record, brand_norm, bs_words, all_words, bs_nums = index.entries[idx]
+        if q_numbers and not all(num in bs_nums for num in q_numbers):
+            continue
+
+        if brand_norm == q_norm:
+            rank = 0
+        elif brand_norm.startswith(q_norm):
+            rank = 1
+        elif q_norm in brand_norm:
+            rank = 2
+        elif not q_words or all(
+            any(tw == qw or tw.startswith(qw) for tw in bs_words)
+            for qw in q_words
+        ):
+            rank = 3
+        elif all(
+            any(tw == qw or tw.startswith(qw) for tw in all_words)
+            for qw in q_words
+        ):
+            rank = 4
+        else:
+            continue
+
+        scored.append((rank, brand_norm, record))
+
+    scored.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in scored[:limit]]
+
+
 def search_brands(
     query: str,
     brands: list[BrandRecord],
@@ -151,6 +326,10 @@ def search_brands(
     q_numbers = _extract_numbers(q_norm)
     if not q_words and not q_numbers:
         return []
+
+    index = _get_brand_index(brands)
+    if index is not None:
+        return _search_brands_indexed(q_norm, q_words, q_numbers, index, limit)
 
     scored: list[tuple[int, str, BrandRecord]] = []
     for record in brands:
@@ -222,7 +401,43 @@ def match_scan_candidates(
     if not brand_words:
         return []
 
-    scored: list[tuple[int, str, BrandRecord]] = []
+    index = _get_brand_index(brands)
+    if index is not None:
+        buckets: list[list[int]] = []
+        for bw in brand_words:
+            if len(bw) >= 2:
+                bucket = index.prefix_brand.get(bw[: min(4, len(bw))])
+                if not bucket:
+                    return []
+                buckets.append(bucket)
+        candidate_indices: Any = (
+            _intersect_buckets(buckets) if buckets else range(len(index.entries))
+        )
+        if not candidate_indices:
+            return []
+
+        scored: list[tuple[int, str, BrandRecord]] = []
+        for idx in candidate_indices:
+            record, record_brand_norm, bs_words, _, _ = index.entries[idx]
+            if not _strength_matches_for_scan(strength, record):
+                continue
+            if not all(
+                any(tw == bw or tw.startswith(bw) for tw in bs_words)
+                for bw in brand_words
+            ):
+                continue
+            if record_brand_norm == brand_norm:
+                rank = 0
+            elif record_brand_norm.startswith(brand_norm) or brand_norm.startswith(record_brand_norm):
+                rank = 1
+            else:
+                rank = 2
+            scored.append((rank, record_brand_norm, record))
+
+        scored.sort(key=lambda item: (item[0], item[1]))
+        return [item[2] for item in scored[:limit]]
+
+    scored = []
     for record in brands:
         if not _strength_matches_for_scan(strength, record):
             continue
@@ -309,7 +524,11 @@ def build_result(
     lang: str = "kn",
 ) -> dict[str, Any]:
     """Calculate exact per-tablet and monthly savings for a confirmed brand ID."""
-    brand = next((item for item in brands if item.id == brand_id), None)
+    index = _get_brand_index(brands)
+    if index is not None:
+        brand = index.id_map.get(brand_id)
+    else:
+        brand = next((item for item in brands if item.id == brand_id), None)
     if brand is None:
         return _not_found_result(None)
 

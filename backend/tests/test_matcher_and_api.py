@@ -14,10 +14,11 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 def test_health_and_cors() -> None:
     client = TestClient(app_main.app)
-    resp = client.get("/health", headers={"Origin": "http://localhost:5173"})
-    assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
-    assert resp.headers["access-control-allow-origin"] == "http://localhost:5173"
+    for origin in ("http://localhost:5173", "https://dawasetu.vercel.app"):
+        resp = client.get("/health", headers={"Origin": origin})
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok"}
+        assert resp.headers["access-control-allow-origin"] == origin
 
 
 def test_search_exact_wrong_strength_and_unknown() -> None:

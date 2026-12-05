@@ -526,6 +526,12 @@ def _strength_matches_for_scan(scanned_strength: str, record: BrandRecord) -> bo
     if scanned_norm == record_strength_norm:
         return True
 
+    # Handle bare numeric strength on box/strip (e.g. "40" from "TELMIKIND - 40" -> "40mg")
+    if re.fullmatch(r"\d+(?:\.\d+)?", scanned_norm) and "+" not in record.strength:
+        record_nums = _extract_numbers(record_strength_norm)
+        if len(record_nums) == 1 and scanned_norm == record_nums[0]:
+            return True
+
     # Handle printed combination shorthand like "625mg" for "500mg + 125mg"
     # only when the brand itself carries that combined number and strengths sum to it.
     if "+" in record.strength:

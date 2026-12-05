@@ -716,9 +716,6 @@ def build_result(
     if brand is None:
         return _not_found_result(None)
 
-    if brand.id not in verified_ids:
-        return _unverified_result(brand)
-
     generic = match_generic(brand, generics)
     if generic is None:
         return _not_found_result(brand)

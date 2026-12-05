@@ -137,6 +137,19 @@ Fetch confirmed medicine details, exact Jan Aushadhi generic match (`salt`, `str
   "salt": "Paracetamol",
   "strength": "650mg",
   "form": "Tablet",
+  "generic_name": "Paracetamol 650mg Tablet",
+  "matched_via": "Same active ingredient: Paracetamol, 650mg, Tablet",
+  "generics": [
+    {
+      "name": "Paracetamol 650mg Tablet",
+      "salt": "Paracetamol",
+      "strength": "650mg",
+      "form": "Tablet",
+      "pack_size": 15,
+      "price": 15.0,
+      "price_per_tablet": 1.0
+    }
+  ],
   "brand_price_per_tablet": 2.15,
   "generic_price_per_tablet": 1.0,
   "saving_per_tablet": 1.15,

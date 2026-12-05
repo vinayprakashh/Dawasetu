@@ -57,6 +57,11 @@ export function loadVoices() {
   return voicesLoadedPromise
 }
 
+// Pre-warm browser voices on load
+if (typeof window !== 'undefined') {
+  loadVoices()
+}
+
 function findBestVoice(voices, targetLang) {
   if (!Array.isArray(voices) || voices.length === 0) return null
   const targetNorm = normalizeLang(targetLang)
@@ -68,12 +73,45 @@ function findBestVoice(voices, targetLang) {
   return voices.find((v) => normalizeLang(v.lang).startsWith(prefix)) || null
 }
 
-function speakWithApiTts(text, shortLang, onEnd) {
+function speakViaWebSpeech(text, bcp47, voices, onEnd) {
+  if (
+    typeof window === 'undefined' ||
+    !('speechSynthesis' in window) ||
+    typeof SpeechSynthesisUtterance === 'undefined'
+  ) {
+    if (onEnd) onEnd(false)
+    return false
+  }
+  try {
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = bcp47
+    utterance.rate = 0.9
+    const match = findBestVoice(voices, bcp47)
+    if (match) {
+      utterance.voice = match
+    }
+    utterance.onend = () => {
+      if (onEnd) onEnd(true)
+    }
+    utterance.onerror = () => {
+      if (onEnd) onEnd(false)
+    }
+    window.speechSynthesis.speak(utterance)
+    return true
+  } catch {
+    if (onEnd) onEnd(false)
+    return false
+  }
+}
+
+function speakWithApiTts(text, shortLang, bcp47, onEnd) {
   try {
     const ttsUrl = `${API_BASE_URL}/tts?lang=${encodeURIComponent(shortLang)}&text=${encodeURIComponent(
       text.slice(0, 750),
     )}`
     const audio = new Audio(ttsUrl)
+    audio.preload = 'auto'
     activeAudio = audio
     audio.onended = () => {
       if (activeAudio === audio) activeAudio = null
@@ -81,15 +119,18 @@ function speakWithApiTts(text, shortLang, onEnd) {
     }
     audio.onerror = () => {
       if (activeAudio === audio) activeAudio = null
-      if (onEnd) onEnd(false)
+      loadVoices().then((voices) => speakViaWebSpeech(text, bcp47, voices, onEnd))
     }
-    audio.play().catch(() => {
-      if (activeAudio === audio) activeAudio = null
-      if (onEnd) onEnd(false)
-    })
+    const playPromise = audio.play()
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        if (activeAudio === audio) activeAudio = null
+        loadVoices().then((voices) => speakViaWebSpeech(text, bcp47, voices, onEnd))
+      })
+    }
     return true
   } catch {
-    if (onEnd) onEnd(false)
+    loadVoices().then((voices) => speakViaWebSpeech(text, bcp47, voices, onEnd))
     return false
   }
 }
@@ -123,54 +164,24 @@ export function speak(text, lang = 'en-IN', onEnd) {
 
   const bcp47 = toBcp47(lang)
   const shortLang = normalizeLang(bcp47).split('-')[0]
-  const hasSpeechApi = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
 
-  const run = (voices) => {
-    const match = findBestVoice(voices, bcp47)
-
-    // If Kannada has no local browser voice installed, use the backend edge-tts Kannada neural voice
-    if (shortLang === 'kn' && !match) {
-      speakWithApiTts(text, 'kn', onEnd)
-      return
-    }
-
-    if (!hasSpeechApi) {
-      speakWithApiTts(text, shortLang, onEnd)
-      return
-    }
-
-    try {
-      window.speechSynthesis.cancel()
-      const utterance = new SpeechSynthesisUtterance(text)
-      utterance.lang = bcp47
-      utterance.rate = 0.9
-      if (match) {
-        utterance.voice = match
-      }
-      utterance.onend = () => {
-        if (onEnd) onEnd(true)
-      }
-      utterance.onerror = () => {
-        if (shortLang === 'kn') {
-          speakWithApiTts(text, 'kn', onEnd)
-        } else if (onEnd) {
-          onEnd(false)
-        }
-      }
-      window.speechSynthesis.speak(utterance)
-    } catch {
-      if (shortLang === 'kn') {
-        speakWithApiTts(text, 'kn', onEnd)
-      } else if (onEnd) {
-        onEnd(false)
-      }
-    }
+  // For Kannada (and Hindi), call backend neural TTS synchronously inside the user gesture
+  // so audio.play() is never blocked by async voice-loading delays.
+  if (shortLang === 'kn' || shortLang === 'hi') {
+    return speakWithApiTts(text, shortLang, bcp47, onEnd)
   }
 
   if (cachedVoices.length > 0) {
-    run(cachedVoices)
-  } else {
-    loadVoices().then(run)
+    return speakViaWebSpeech(text, bcp47, cachedVoices, onEnd)
   }
+
+  loadVoices().then((voices) => {
+    const match = findBestVoice(voices, bcp47)
+    if (match) {
+      speakViaWebSpeech(text, bcp47, voices, onEnd)
+    } else {
+      speakWithApiTts(text, shortLang, bcp47, onEnd)
+    }
+  })
   return true
 }

@@ -1,24 +1,24 @@
 import { useEffect, useState } from 'react'
-import { getKendraStock, searchKendras, setStock, verifyKendraAdminPin } from '../api'
+import {
+  addAllKendraStock,
+  getGenericsStockForKendra,
+  searchKendras,
+  searchMedicines,
+  setStock,
+  verifyKendraAdminPin,
+} from '../api'
 import TopBar from './TopBar'
-
-const DEMO_GENERICS = [
-  'Paracetamol|650mg|Tablet',
-  'Paracetamol|500mg|Tablet',
-  'Pantoprazole|40mg|Tablet',
-  'Telmisartan|40mg|Tablet',
-  'Atorvastatin|10mg|Tablet',
-  'Metformin Hydrochloride|500mg|Tablet',
-  'Amoxycillin + Clavulanic Acid|500mg + 125mg|Tablet',
-  'Amlodipine|5mg|Tablet',
-  'Azithromycin|500mg|Tablet',
-  'Fexofenadine|180mg|Tablet',
-]
 
 export default function KendraOwner({ lang, onLangChange, t, onHome }) {
   const [kendras, setKendras] = useState([])
   const [kendraId, setKendraId] = useState('1')
-  const [qtys, setQtys] = useState({})
+  const [items, setItems] = useState([])
+  const [searchTerm, setSearchTerm] = useState('')
+  const [catalogHits, setCatalogHits] = useState([])
+  const [searchingCatalog, setSearchingCatalog] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkNote, setBulkNote] = useState('')
+
   const [pinInput, setPinInput] = useState('')
   const [adminPin, setAdminPin] = useState('')
   const [authError, setAuthError] = useState('')
@@ -35,33 +35,70 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
       .catch(() => {})
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    Promise.all(
-      DEMO_GENERICS.map((gid) =>
-        getKendraStock(gid)
-          .then((list) => {
-            const match = Array.isArray(list) ? list.find((x) => x.kendra_id === kendraId) : null
-            return [gid, match ? match.qty : 0]
-          })
-          .catch(() => [gid, 0]),
-      ),
-    ).then((pairs) => {
-      if (!cancelled) setQtys(Object.fromEntries(pairs))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [kendraId])
+  const loadKendraStock = () => {
+    if (!kendraId) return
+    getGenericsStockForKendra(kendraId)
+      .then((list) => {
+        if (Array.isArray(list)) setItems(list)
+      })
+      .catch(() => {})
+  }
 
-  const adjustQty = async (gid, delta) => {
-    const nextQty = Math.max(0, (qtys[gid] ?? 0) + delta)
-    setQtys((prev) => ({ ...prev, [gid]: nextQty }))
+  useEffect(() => {
+    if (adminPin) loadKendraStock()
+  }, [kendraId, adminPin])
+
+  const adjustQty = async (gid, nextQtyRaw) => {
+    const nextQty = Math.max(0, Number(nextQtyRaw) || 0)
+    setItems((prev) =>
+      prev.map((item) => (item.generic_id === gid ? { ...item, qty: nextQty } : item)),
+    )
     try {
       await setStock(kendraId, gid, nextQty, adminPin)
     } catch {
       // ignore transient error
     }
+  }
+
+  const handleAddAllMedicines = async () => {
+    setBulkBusy(true)
+    setBulkNote('')
+    try {
+      await addAllKendraStock(kendraId, 10, adminPin)
+      loadKendraStock()
+      setBulkNote('Added +10 stock to all Jan Aushadhi medicines.')
+      setTimeout(() => setBulkNote(''), 3000)
+    } catch {
+      // ignore
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const handleSearchCatalog = async (e) => {
+    e.preventDefault()
+    const q = searchTerm.trim()
+    if (!q) {
+      setCatalogHits([])
+      return
+    }
+    setSearchingCatalog(true)
+    try {
+      const resp = await searchMedicines(q)
+      setCatalogHits(Array.isArray(resp?.candidates) ? resp.candidates : [])
+    } catch {
+      setCatalogHits([])
+    } finally {
+      setSearchingCatalog(false)
+    }
+  }
+
+  const handleAddCatalogMedicine = async (candidate) => {
+    const gid = `${candidate.salt}|${candidate.strength}|${candidate.form}`
+    const existing = items.find((i) => i.generic_id === gid)
+    const nextQty = existing ? existing.qty + 10 : 10
+    await setStock(kendraId, gid, nextQty, adminPin)
+    loadKendraStock()
   }
 
   const handleUnlock = async (e) => {
@@ -123,6 +160,11 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
     )
   }
 
+  const qLow = searchTerm.trim().toLowerCase()
+  const filteredItems = qLow
+    ? items.filter((item) => item.generic_id.toLowerCase().includes(qLow))
+    : items
+
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col bg-background">
       <TopBar
@@ -155,29 +197,100 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
           </select>
         </div>
 
+        {/* Search Bar (filters local generics + searches catalog to add any medicine) */}
+        <form onSubmit={handleSearchCatalog} className="flex gap-2">
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value)
+              if (!e.target.value.trim()) setCatalogHits([])
+            }}
+            placeholder="Search medicine (e.g., Dolo, Telmisartan, Paracetamol)"
+            aria-label="Search medicines"
+            className="flex-1 min-h-12 px-3 rounded-md border border-outline bg-surface text-on-surface font-body text-body-md"
+          />
+          <button
+            type="submit"
+            disabled={searchingCatalog}
+            className="min-h-12 px-4 rounded-md bg-primary text-on-primary font-label text-label-md shrink-0"
+          >
+            {searchingCatalog ? '...' : 'Find'}
+          </button>
+        </form>
+
+        {/* Catalog hits from brands.csv so admin can add ANY medicine */}
+        {catalogHits.length > 0 ? (
+          <div className="rounded-lg bg-primary-soft border border-primary p-3 flex flex-col gap-2">
+            <span className="font-label text-label-sm text-primary">
+              Add from Medicine Catalog:
+            </span>
+            {catalogHits.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center justify-between gap-2 bg-surface rounded-md border border-outline-variant p-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="font-label text-label-md text-on-surface truncate">{c.brand}</p>
+                  <p className="font-body text-label-sm text-on-surface-variant truncate">
+                    {c.salt} • {c.strength} • {c.form}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleAddCatalogMedicine(c)}
+                  className="px-3 py-1.5 rounded-md bg-emerald-container text-on-emerald-container border border-primary font-label text-label-sm shrink-0"
+                >
+                  + Add 10
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Add All Medicines in Jan Aushadhi Kendra */}
+        <button
+          type="button"
+          disabled={bulkBusy}
+          onClick={handleAddAllMedicines}
+          className="w-full min-h-12 px-4 py-2.5 rounded-lg bg-emerald-container text-on-emerald-container border-2 border-primary font-label text-label-md flex items-center justify-center gap-2 disabled:opacity-60"
+        >
+          <span className="material-symbols-outlined text-xl" aria-hidden="true">
+            library_add
+          </span>
+          <span>{bulkBusy ? 'Adding...' : 'Add All Medicines (+10 Stock Each)'}</span>
+        </button>
+
+        {bulkNote ? (
+          <p className="font-label text-label-sm text-emerald text-center">{bulkNote}</p>
+        ) : null}
+
         <div className="flex flex-col gap-2">
-          {DEMO_GENERICS.map((gid) => (
+          {filteredItems.map((item) => (
             <div
-              key={gid}
+              key={item.generic_id}
               className="rounded-lg bg-surface border border-outline-variant p-3 flex items-center justify-between gap-3"
             >
-              <span className="font-body text-label-md text-on-surface flex-1 min-w-0 truncate">
-                {gid.replace(/\|/g, ' • ')}
-              </span>
+              <div className="flex-1 min-w-0">
+                <p className="font-label text-label-md text-on-surface truncate">{item.salt}</p>
+                <p className="font-body text-label-sm text-on-surface-variant truncate">
+                  {item.strength} • {item.form}
+                </p>
+              </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => adjustQty(gid, -1)}
+                  onClick={() => adjustQty(item.generic_id, item.qty - 1)}
                   className="w-10 h-10 rounded-md bg-surface-container-low border border-outline-variant font-headline text-title-md"
                 >
                   -
                 </button>
                 <span className="w-8 text-center font-mono text-mono-md tabular-nums">
-                  {qtys[gid] ?? 0}
+                  {item.qty}
                 </span>
                 <button
                   type="button"
-                  onClick={() => adjustQty(gid, 1)}
+                  onClick={() => adjustQty(item.generic_id, item.qty + 1)}
                   className="w-10 h-10 rounded-md bg-primary text-on-primary font-headline text-title-md"
                 >
                   +

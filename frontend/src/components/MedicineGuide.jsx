@@ -255,11 +255,38 @@ export default function MedicineGuide({
     }
   }
 
-  const quickPharmacyQuery = encodeURIComponent(`${result.salt} ${result.strength}`.trim())
+  const BLINKIT_OTC_SALTS = [
+    'paracetamol',
+    'acetaminophen',
+    'ibuprofen',
+    'diclofenac',
+    'cetirizine',
+    'loratadine',
+    'pantoprazole',
+    'omeprazole',
+    'rabeprazole',
+    'famotidine',
+    'loperamide',
+    'oral rehydration',
+    'calcium',
+    'cholecalciferol',
+    'vitamin d3',
+    'folic acid',
+  ]
+  const saltLower = String(result.salt || '').toLowerCase()
+  const supports10MinOtc =
+    !saltLower.includes('+') && BLINKIT_OTC_SALTS.some((s) => saltLower.includes(s))
+
+  const quickPharmacyQuery = encodeURIComponent(
+    `${result.brand || result.salt || ''}`.trim(),
+  )
   const quickPharmacyLinks = [
-    { name: 'Tata 1mg', url: `https://www.1mg.com/search/all?name=${quickPharmacyQuery}` },
-    { name: 'PharmEasy', url: `https://pharmeasy.in/search/all?name=${quickPharmacyQuery}` },
-    { name: 'Apollo', url: `https://www.apollopharmacy.in/search-medicines/${quickPharmacyQuery}` },
+    { name: 'Blinkit', url: `https://blinkit.com/s/?q=${quickPharmacyQuery}` },
+    { name: 'Zepto', url: `https://www.zeptonow.com/search?query=${quickPharmacyQuery}` },
+    {
+      name: 'Swiggy Instamart',
+      url: `https://www.swiggy.com/instamart/search?custom_back=true&query=${quickPharmacyQuery}`,
+    },
   ]
 
   const formBadge = (
@@ -711,25 +738,27 @@ export default function MedicineGuide({
               <span>{t.getItFastAllKendrasBtn}</span>
             </button>
 
-            <div className="flex flex-col gap-2 pt-1">
-              <p className="font-body text-label-sm">{t.getItFastPharmacyHint}</p>
-              <div className="flex flex-wrap gap-2">
-                {quickPharmacyLinks.map((link) => (
-                  <a
-                    key={link.name}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-md bg-surface text-ink border border-ink font-label text-label-sm inline-flex items-center gap-1"
-                  >
-                    <span>{link.name}</span>
-                    <span className="material-symbols-outlined text-sm" aria-hidden="true">
-                      open_in_new
-                    </span>
-                  </a>
-                ))}
+            {supports10MinOtc ? (
+              <div className="flex flex-col gap-2 pt-1">
+                <p className="font-body text-label-sm">{t.getItFastPharmacyHint}</p>
+                <div className="flex flex-wrap gap-2">
+                  {quickPharmacyLinks.map((link) => (
+                    <a
+                      key={link.name}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-md bg-surface text-ink border border-ink font-label text-label-sm inline-flex items-center gap-1"
+                    >
+                      <span>{link.name}</span>
+                      <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                        open_in_new
+                      </span>
+                    </a>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : null}
           </section>
         ) : null}
 

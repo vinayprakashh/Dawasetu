@@ -203,6 +203,90 @@ def verify_kendra_admin(payload: AdminVerifyRequest) -> dict[str, bool]:
     return {"ok": True}
 
 
+class BulkStockRequest(BaseModel):
+    qty: int = Field(10, ge=0, le=10000)
+
+
+@router.get("/generics/stock")
+def list_kendra_generics_stock(kendra_id: str = Query(..., min_length=1)) -> list[dict[str, Any]]:
+    db_path = _ensure_db()
+    generics = load_generics(get_settings().generics_path)
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT generic_id, qty, updated_at FROM stock WHERE kendra_id = ?",
+            (kendra_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    stock_map = {r["generic_id"]: (int(r["qty"]), float(r["updated_at"])) for r in rows}
+    now = time.time()
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for g in generics:
+        gid = generic_id_for(g.salt, g.strength, g.form)
+        if gid in seen:
+            continue
+        seen.add(gid)
+        qty, updated_at = stock_map.get(gid, (0, now))
+        items.append(
+            {
+                "generic_id": gid,
+                "salt": g.salt,
+                "strength": g.strength,
+                "form": g.form,
+                "qty": qty,
+                "updated_at": updated_at,
+            }
+        )
+    for gid, (qty, updated_at) in stock_map.items():
+        if gid not in seen:
+            parts = gid.split("|")
+            items.append(
+                {
+                    "generic_id": gid,
+                    "salt": parts[0] if len(parts) > 0 else gid,
+                    "strength": parts[1] if len(parts) > 1 else "",
+                    "form": parts[2] if len(parts) > 2 else "",
+                    "qty": qty,
+                    "updated_at": updated_at,
+                }
+            )
+    return items
+
+
+@router.post("/kendras/{kendra_id}/stock/all")
+def add_all_kendra_stock(
+    kendra_id: str,
+    payload: BulkStockRequest,
+    x_kendra_admin_pin: str = Header(default=""),
+) -> dict[str, Any]:
+    if x_kendra_admin_pin.strip() != _admin_pin():
+        raise HTTPException(status_code=401, detail="Kendra admin authentication required.")
+    db_path = _ensure_db()
+    generics = load_generics(get_settings().generics_path)
+    now = time.time()
+    rows = [
+        (kendra_id, generic_id_for(g.salt, g.strength, g.form), payload.qty, now)
+        for g in generics
+    ]
+    conn = _connect(db_path)
+    try:
+        conn.executemany(
+            """
+            INSERT INTO stock (kendra_id, generic_id, qty, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(kendra_id, generic_id) DO UPDATE SET qty = qty + excluded.qty, updated_at = excluded.updated_at
+            """,
+            rows,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"kendra_id": kendra_id, "updated_count": len(rows), "added_qty": payload.qty}
+
+
 @router.put("/kendras/{kendra_id}/stock")
 def update_kendra_stock(
     kendra_id: str,

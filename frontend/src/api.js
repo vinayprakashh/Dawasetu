@@ -131,6 +131,22 @@ export function verifyKendraAdminPin(pin) {
   })
 }
 
+export function getGenericsStockForKendra(kendraId) {
+  const params = new URLSearchParams({ kendra_id: kendraId })
+  return requestJson(`/generics/stock?${params.toString()}`)
+}
+
+export function addAllKendraStock(kendraId, qty = 10, adminPin = '') {
+  return requestJson(`/kendras/${encodeURIComponent(kendraId)}/stock/all`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-kendra-admin-pin': adminPin,
+    },
+    body: JSON.stringify({ qty: Number(qty) }),
+  })
+}
+
 export function setStock(kendraId, genericIdOrPayload, maybeQty, adminPin = '') {
   const payload =
     typeof genericIdOrPayload === 'object' && genericIdOrPayload !== null

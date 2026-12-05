@@ -12,6 +12,7 @@ export default function HomeScan({
   onScanPrescriptionFile,
   onSearchQuery,
   onOpenKendras,
+  onOpenKendraAdmin,
   isLoading,
   loadingMode,
   errorMessage,
@@ -261,6 +262,18 @@ export default function HomeScan({
               storefront
             </span>
             <span>{t.findKendra}</span>
+          </button>
+
+          {/* Kendra Admin Button */}
+          <button
+            type="button"
+            onClick={onOpenKendraAdmin}
+            className="w-full min-h-12 px-4 py-3 rounded-md bg-surface-container-low text-ink border border-outline-variant font-label text-label-md flex items-center justify-center gap-2 transition-transform duration-state-change active:translate-y-0.5"
+          >
+            <span className="material-symbols-outlined text-xl text-ink" aria-hidden="true">
+              admin_panel_settings
+            </span>
+            <span>{t.kendraOwnerTitle || 'Kendra Admin'}</span>
           </button>
         </section>
       </main>

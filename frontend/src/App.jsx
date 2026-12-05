@@ -339,6 +339,10 @@ export default function App() {
           onScanPrescriptionFile={handleScanPrescriptionFile}
           onSearchQuery={(q) => handleSearchQuery(q, 'home')}
           onOpenKendras={() => openKendrasFrom('home')}
+          onOpenKendraAdmin={() => {
+            window.history.pushState({}, '', '/kendra')
+            setScreen('kendra-owner')
+          }}
           isLoading={isLoading}
           loadingMode={loadingMode}
           errorMessage={visibleErrorMessage}

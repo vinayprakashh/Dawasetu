@@ -186,6 +186,14 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
             </div>
           ))}
         </div>
+
+        <button
+          type="button"
+          onClick={onHome}
+          className="w-full min-h-14 px-5 py-3.5 rounded-lg bg-primary text-on-primary font-label text-label-lg"
+        >
+          Done
+        </button>
       </main>
     </div>
   )

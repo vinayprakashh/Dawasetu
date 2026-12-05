@@ -101,3 +101,10 @@ Open `http://127.0.0.1:5173` (or `http://localhost:5173`) in your browser while 
 3. Under **Environment Variables**, add:
    - `VITE_API_BASE_URL` = `https://<hf-username>-<space-name>.hf.space` *(no trailing slash)*
 4. Deploy — your Vercel site (`https://<project>.vercel.app`) is live and connected.
+
+
+## Stock + delivery demo
+Run backend (`uvicorn main:app --port 8000`) and frontend (`npm run dev -- --port 5173`) to auto-seed `backend/stock.db`.
+Open any matched medicine to view live **Nearby stock** (polls every 3 s) and reserve for simulated delivery with OTP + timeline tracking.
+If the nearest Kendra is out of stock or > 5 km away, use **Get it fast** to reserve at the next stocked Kendra or search Blinkit, Zepto, or Swiggy Instamart.
+Visit `http://127.0.0.1:5173/kendra` in a second tab to adjust Kendra stock with `+`/`-` and watch the patient view update live.

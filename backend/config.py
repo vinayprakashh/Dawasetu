@@ -59,14 +59,17 @@ def _parse_float_env(name: str, default: float) -> float:
 
 def get_settings() -> Settings:
     """Load runtime configuration from environment / backend/.env."""
-    rx_engine = os.getenv("PRESCRIPTION_OCR_ENGINE", "tesseract").strip().lower()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    default_rx_engine = "vision" if (gemini_key or openai_key) else "tesseract"
+    rx_engine = os.getenv("PRESCRIPTION_OCR_ENGINE", default_rx_engine).strip().lower()
     if rx_engine not in {"tesseract", "hybrid", "vision"}:
-        rx_engine = "tesseract"
+        rx_engine = default_rx_engine
 
     return Settings(
-        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=gemini_key,
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
-        openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
+        openai_api_key=openai_key,
         openai_vision_model=os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         prescription_ocr_engine=rx_engine,
         tesseract_cmd=os.getenv("TESSERACT_CMD", "").strip(),

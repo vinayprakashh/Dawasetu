@@ -1,10 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
-import { API_BASE_URL, checkExpiryDate } from '../api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { API_BASE_URL, checkExpiryDate, createOrder, getKendraStock } from '../api'
 import { formatRupees } from '../i18n'
 import { speakText, stopSpeaking } from '../speech'
 import TopBar from './TopBar'
 
 const TABLET_PRESETS = [10, 15, 30, 60]
+const STOCK_POLL_MS = 3000
+
+function formatMinutesAgo(updatedAt) {
+  if (!updatedAt) return 0
+  const parsed = Date.parse(updatedAt)
+  if (Number.isNaN(parsed)) return 0
+  return Math.max(0, Math.floor((Date.now() - parsed) / 60000))
+}
+
+function getQtyBadgeClasses(qty) {
+  if (qty > 5) return 'bg-emerald-soft text-on-emerald-container border-emerald'
+  if (qty >= 1) return 'bg-amber-container text-on-amber-container border-amber'
+  return 'bg-error-container text-on-error-container border-error'
+}
 
 export default function MedicineGuide({
   lang,
@@ -19,6 +33,7 @@ export default function MedicineGuide({
   isSavedInBasket,
   onToggleBasketItem,
   onOpenKendras,
+  onOrderCreated,
   onBack,
   onHome,
 }) {
@@ -29,7 +44,78 @@ export default function MedicineGuide({
   const [expiryState, setExpiryState] = useState(scanExpiryInfo || null)
   const [expiryLoading, setExpiryLoading] = useState(false)
   const [expiryError, setExpiryError] = useState('')
+  const [coords, setCoords] = useState(null)
+  const [stockList, setStockList] = useState([])
+  const [stockLoading, setStockLoading] = useState(true)
+  const [stockError, setStockError] = useState('')
+  const [selectedKendraId, setSelectedKendraId] = useState(null)
+  const [reserving, setReserving] = useState(false)
+  const [orderError, setOrderError] = useState('')
   const audioRef = useRef(null)
+
+  const genericId =
+    result?.generic_id ?? result?.generic?.id ?? selectedCandidate?.generic_id ?? selectedCandidate?.id
+
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        })
+      },
+      () => {},
+      { timeout: 4000, maximumAge: 60000 },
+    )
+  }, [])
+
+  const loadStock = useCallback(
+    async (isInitial = false) => {
+      if (genericId === undefined || genericId === null || genericId === '') {
+        setStockList([])
+        setStockLoading(false)
+        return
+      }
+      if (isInitial) {
+        setStockLoading(true)
+      }
+      try {
+        const data = await getKendraStock(genericId, coords || {})
+        const items = Array.isArray(data) ? data : Array.isArray(data?.kendras) ? data.kendras : []
+        const sorted = [...items].sort(
+          (a, b) => Number(a?.distance_km ?? Infinity) - Number(b?.distance_km ?? Infinity),
+        )
+        setStockList(sorted)
+        setStockError('')
+      } catch (err) {
+        if (isInitial) {
+          setStockError(err?.isNetworkError ? t.networkError : err.message)
+        }
+      } finally {
+        if (isInitial) {
+          setStockLoading(false)
+        }
+      }
+    },
+    [genericId, coords, t.networkError],
+  )
+
+  useEffect(() => {
+    let active = true
+    const run = async (isInitial) => {
+      if (!active) return
+      await loadStock(isInitial)
+    }
+    run(true)
+    const intervalId = setInterval(() => {
+      run(false)
+    }, STOCK_POLL_MS)
+    return () => {
+      active = false
+      clearInterval(intervalId)
+    }
+  }, [loadStock])
 
   useEffect(() => {
     setExpiryInput(scanExpiryInfo?.detected_expiry || '')
@@ -132,6 +218,49 @@ export default function MedicineGuide({
     expiryBoxClasses = 'bg-emerald-soft text-on-emerald-container border-emerald'
     expiryIcon = 'event_available'
   }
+
+  const nearestKendra = stockList[0] || null
+  const nearestOutOfStock = Boolean(nearestKendra && Number(nearestKendra.qty) === 0)
+  const nextInStockKendra = nearestOutOfStock
+    ? stockList.find((k, idx) => idx > 0 && Number(k.qty) > 0) || null
+    : null
+  const firstAvailableKendra = stockList.find((k) => Number(k.qty) > 0) || null
+  const activeReserveKendra =
+    stockList.find((k) => k.kendra_id === selectedKendraId && Number(k.qty) > 0) ||
+    firstAvailableKendra
+  const showGetItFast = Boolean(
+    nearestKendra && (Number(nearestKendra.qty) === 0 || Number(nearestKendra.distance_km) > 5),
+  )
+
+  const handleReserveOrder = async (targetKendra = activeReserveKendra) => {
+    if (!targetKendra || Number(targetKendra.qty) <= 0 || genericId === undefined || genericId === null) {
+      return
+    }
+    setOrderError('')
+    setReserving(true)
+    try {
+      stopSpeaking()
+      const order = await createOrder({
+        kendra_id: targetKendra.kendra_id,
+        generic_id: genericId,
+        qty: 1,
+      })
+      if (onOrderCreated) {
+        onOrderCreated(order, targetKendra)
+      }
+    } catch (err) {
+      setOrderError(err?.isNetworkError ? t.networkError : err.message)
+    } finally {
+      setReserving(false)
+    }
+  }
+
+  const quickPharmacyQuery = encodeURIComponent(`${result.salt} ${result.strength}`.trim())
+  const quickPharmacyLinks = [
+    { name: 'Tata 1mg', url: `https://www.1mg.com/search/all?name=${quickPharmacyQuery}` },
+    { name: 'PharmEasy', url: `https://pharmeasy.in/search/all?name=${quickPharmacyQuery}` },
+    { name: 'Apollo', url: `https://www.apollopharmacy.in/search-medicines/${quickPharmacyQuery}` },
+  ]
 
   const formBadge = (
     <span className="px-3 py-1.5 rounded-full bg-surface-container-low text-on-primary-container font-label text-label-sm shrink-0">
@@ -407,7 +536,199 @@ export default function MedicineGuide({
           {expiryError ? <span className="font-body text-label-md">{expiryError}</span> : null}
         </section>
 
-        {/* 5. Action Buttons */}
+        {/* 5. Nearby Stock & 30-60 min Reserve */}
+        <section
+          aria-label="Nearby Jan Aushadhi stock"
+          className="bg-surface text-ink border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="px-2 py-0.5 rounded-sm bg-lime text-on-lime font-title text-title-lg">
+              {t.nearbyStockTitle}
+            </h2>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-ink font-label text-label-sm text-ink">
+              <span className="w-2 h-2 rounded-full bg-emerald animate-pulse" aria-hidden="true" />
+              <span>{t.nearbyStockLive}</span>
+            </span>
+          </div>
+
+          {nearestOutOfStock && nextInStockKendra ? (
+            <div className="rounded-md bg-amber-container text-on-amber-container border border-amber p-2.5 font-label text-label-sm">
+              {t.nearestOutNote}
+            </div>
+          ) : null}
+
+          {stockError ? (
+            <p className="font-body text-label-md text-on-error-container bg-error-container border border-error rounded-md p-2.5">
+              {stockError}
+            </p>
+          ) : null}
+
+          {stockLoading ? (
+            <div className="py-4 flex items-center justify-center gap-2 text-on-surface-variant">
+              <span className="material-symbols-outlined animate-pulse text-xl" aria-hidden="true">
+                hourglass_top
+              </span>
+              <span className="font-body text-body-md">{t.nearbyStockLoading}</span>
+            </div>
+          ) : stockList.length === 0 ? (
+            <p className="font-body text-body-md text-on-surface-variant">{t.nearbyStockEmpty}</p>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {stockList.map((kendra) => {
+                const qty = Number(kendra.qty ?? 0)
+                const isNextInStock =
+                  nextInStockKendra && kendra.kendra_id === nextInStockKendra.kendra_id
+                const isSelected =
+                  activeReserveKendra && kendra.kendra_id === activeReserveKendra.kendra_id
+                const minsAgo = formatMinutesAgo(kendra.updated_at)
+                const distNum = Number(kendra.distance_km)
+                const distLabel = Number.isFinite(distNum) ? `${distNum.toFixed(1)} km` : '—'
+
+                return (
+                  <button
+                    key={kendra.kendra_id}
+                    type="button"
+                    disabled={qty <= 0}
+                    onClick={() => setSelectedKendraId(kendra.kendra_id)}
+                    className={`w-full text-left rounded-md border-2 p-3 flex flex-col gap-1.5 transition-colors duration-state-change ${
+                      isNextInStock
+                        ? 'bg-emerald-soft border-emerald ring-2 ring-emerald'
+                        : isSelected && qty > 0
+                          ? 'bg-surface-container border-ink'
+                          : 'bg-background border-outline-variant'
+                    } ${qty <= 0 ? 'opacity-80 cursor-default' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-title text-title-md text-ink break-words">
+                          {kendra.name}
+                        </span>
+                        <span className="font-body text-label-sm text-on-surface-variant">
+                          {distLabel}
+                          {kendra.approx ? ` (${t.approxLabel})` : ''}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full border font-label text-label-sm shrink-0 tabular-nums ${getQtyBadgeClasses(
+                          qty,
+                        )}`}
+                      >
+                        {qty > 0 ? `${qty} ${t.inStockSuffix}` : `0 • ${t.outOfStockLabel}`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-body text-label-sm text-on-surface-variant">
+                        {t.updatedPrefix} {minsAgo} {t.minAgoSuffix}
+                      </span>
+                      {isNextInStock ? (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald text-on-emerald font-label text-label-sm">
+                          {t.nextInStockBadge}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {orderError ? (
+            <p className="font-body text-label-md text-on-error-container bg-error-container border border-error rounded-md p-2.5">
+              {orderError}
+            </p>
+          ) : null}
+
+          {activeReserveKendra ? (
+            <button
+              type="button"
+              disabled={reserving}
+              onClick={() => handleReserveOrder(activeReserveKendra)}
+              className="w-full min-h-14 px-4 py-3 rounded-lg bg-lime text-on-lime border-2 border-b-4 border-ink font-label text-label-lg flex items-center justify-center gap-2 transition-transform duration-state-change active:scale-[0.98]"
+            >
+              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                local_shipping
+              </span>
+              <span>{reserving ? t.reservingBtn : t.reserveDeliverBtn}</span>
+            </button>
+          ) : !stockLoading && stockList.length > 0 ? (
+            <p className="font-body text-label-md text-on-surface-variant text-center">
+              {t.noStockReserveHint}
+            </p>
+          ) : null}
+        </section>
+
+        {/* 6. Get It Fast Card (when nearest Kendra qty === 0 or distance_km > 5) */}
+        {showGetItFast ? (
+          <section
+            aria-label="Get it fast options"
+            className="bg-amber-container text-on-amber-container border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-2xl shrink-0" aria-hidden="true">
+                bolt
+              </span>
+              <h2 className="font-title text-title-lg">{t.getItFastTitle}</h2>
+            </div>
+
+            <div className="flex flex-col gap-1 font-body text-body-md">
+              {Number(nearestKendra.qty) === 0 ? <p>{t.getItFastOutReason}</p> : null}
+              {Number(nearestKendra.distance_km) > 5 ? <p>{t.getItFastFarReason}</p> : null}
+            </div>
+
+            {nextInStockKendra ? (
+              <button
+                type="button"
+                disabled={reserving}
+                onClick={() => handleReserveOrder(nextInStockKendra)}
+                className="w-full min-h-12 px-4 py-3 rounded-lg bg-ink text-lime font-label text-label-md flex items-center justify-center gap-2 transition-transform duration-state-change active:scale-[0.98]"
+              >
+                <span className="material-symbols-outlined text-xl" aria-hidden="true">
+                  storefront
+                </span>
+                <span>
+                  {t.getItFastNextBtn}: {nextInStockKendra.name}
+                </span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => {
+                stopSpeaking()
+                onOpenKendras()
+              }}
+              className="w-full min-h-12 px-4 py-2.5 rounded-lg bg-surface text-ink border-2 border-ink font-label text-label-md flex items-center justify-center gap-2"
+            >
+              <span className="material-symbols-outlined text-xl" aria-hidden="true">
+                near_me
+              </span>
+              <span>{t.getItFastAllKendrasBtn}</span>
+            </button>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <p className="font-body text-label-sm">{t.getItFastPharmacyHint}</p>
+              <div className="flex flex-wrap gap-2">
+                {quickPharmacyLinks.map((link) => (
+                  <a
+                    key={link.name}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-md bg-surface text-ink border border-ink font-label text-label-sm inline-flex items-center gap-1"
+                  >
+                    <span>{link.name}</span>
+                    <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                      open_in_new
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* 7. Action Buttons */}
         <section className="flex flex-col gap-3">
           <button
             type="button"

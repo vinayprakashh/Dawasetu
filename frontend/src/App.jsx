@@ -13,6 +13,7 @@ import HomeScan from './components/HomeScan'
 import KendraList from './components/KendraList'
 import MedicineGuide from './components/MedicineGuide'
 import NotFound from './components/NotFound'
+import OrderTracking from './components/OrderTracking'
 import PrescriptionReview from './components/PrescriptionReview'
 import SavingsModal from './components/SavingsModal'
 import { stopSpeaking } from './utils/speak'
@@ -71,6 +72,8 @@ export default function App() {
     items: [],
   })
   const [savingsModalOpen, setSavingsModalOpen] = useState(false)
+  const [activeOrder, setActiveOrder] = useState(null)
+  const [activeOrderKendraName, setActiveOrderKendraName] = useState('')
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en
 
@@ -311,6 +314,15 @@ export default function App() {
     setScreen('kendras')
   }
 
+  const handleOrderCreated = (order, kendra) => {
+    setActiveOrder(order)
+    setActiveOrderKendraName(kendra?.name || '')
+    setScreen('order')
+  }
+
+  const activeGenericId =
+    result?.generic_id ?? result?.generic?.id ?? selectedCandidate?.generic_id ?? selectedCandidate?.id ?? ''
+
   return (
     <>
       {screen === 'home' ? (
@@ -380,7 +392,21 @@ export default function App() {
           isSavedInBasket={isSavedInBasket}
           onToggleBasketItem={handleToggleBasketItem}
           onOpenKendras={() => openKendrasFrom('guide')}
+          onOrderCreated={handleOrderCreated}
           onBack={() => (candidates.length > 0 ? setScreen('confirm') : goHome(false))}
+          onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      {screen === 'order' && activeOrder ? (
+        <OrderTracking
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          initialOrder={activeOrder}
+          kendraName={activeOrderKendraName}
+          medicineResult={result}
+          onBack={() => (result ? setScreen('guide') : goHome(false))}
           onHome={() => goHome(false)}
         />
       ) : null}
@@ -407,6 +433,7 @@ export default function App() {
           lang={lang}
           onLangChange={handleLangChange}
           t={t}
+          activeGenericId={activeGenericId}
           onBack={() => setScreen(previousScreenBeforeKendras)}
           onHome={() => goHome(false)}
         />

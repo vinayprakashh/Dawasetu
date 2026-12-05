@@ -107,3 +107,49 @@ export function checkExpiryDate(expiryDate) {
     body: JSON.stringify({ expiry_date: expiryDate }),
   })
 }
+
+export function getKendraStock(genericId, { lat, lng } = {}) {
+  const params = new URLSearchParams()
+  if (genericId !== undefined && genericId !== null && String(genericId).trim() !== '') {
+    params.set('generic_id', String(genericId))
+  }
+  if (lat !== undefined && lat !== null && lat !== '') {
+    params.set('lat', String(lat))
+  }
+  if (lng !== undefined && lng !== null && lng !== '') {
+    params.set('lng', String(lng))
+  }
+  const qs = params.toString()
+  return requestJson(qs ? `/kendras/stock?${qs}` : '/kendras/stock')
+}
+
+export function setStock(kendraId, genericIdOrPayload, maybeQty) {
+  const payload =
+    typeof genericIdOrPayload === 'object' && genericIdOrPayload !== null
+      ? genericIdOrPayload
+      : { generic_id: genericIdOrPayload, qty: maybeQty }
+  return requestJson(`/kendras/${encodeURIComponent(kendraId)}/stock`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      generic_id: payload.generic_id,
+      qty: Number(payload.qty),
+    }),
+  })
+}
+
+export function createOrder({ kendra_id, generic_id, qty = 1 }) {
+  return requestJson('/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kendra_id,
+      generic_id,
+      qty: Number(qty),
+    }),
+  })
+}
+
+export function getOrder(orderId) {
+  return requestJson(`/orders/${encodeURIComponent(orderId)}`)
+}

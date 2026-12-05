@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { speakText, stopSpeaking } from '../speech'
+import { buildQuickDeliveryLinks, isBlinkitOtcMedicine } from '../utils/quickDelivery'
 import TopBar from './TopBar'
 
 export default function NotFound({
@@ -158,6 +159,31 @@ export default function NotFound({
                   </span>
                 </div>
               ))}
+            </div>
+          </section>
+        ) : null}
+
+        {isNoExactGeneric && isBlinkitOtcMedicine(unverifiedBrand?.salt) ? (
+          <section className="bg-amber-container text-on-amber-container border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-2.5">
+            <h2 className="font-title text-title-md">{t.getItFastTitle}</h2>
+            <p className="font-body text-label-sm">{t.getItFastPharmacyHint}</p>
+            <div className="flex flex-wrap gap-2">
+              {buildQuickDeliveryLinks(unverifiedBrand?.brand || unverifiedBrand?.salt || '').map(
+                (link) => (
+                  <a
+                    key={link.name}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-md bg-surface text-ink border border-ink font-label text-label-sm inline-flex items-center gap-1"
+                  >
+                    <span>{link.name}</span>
+                    <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                      open_in_new
+                    </span>
+                  </a>
+                ),
+              )}
             </div>
           </section>
         ) : null}

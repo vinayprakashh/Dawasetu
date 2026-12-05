@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL, checkExpiryDate, createOrder, getKendraStock } from '../api'
 import { formatRupees } from '../i18n'
 import { speakText, stopSpeaking } from '../speech'
+import { buildQuickDeliveryLinks, isBlinkitOtcMedicine } from '../utils/quickDelivery'
 import TopBar from './TopBar'
 
 const TABLET_PRESETS = [10, 15, 30, 60]
@@ -222,27 +223,7 @@ export default function MedicineGuide({
     expiryIcon = 'event_available'
   }
 
-  const BLINKIT_OTC_SALTS = [
-    'paracetamol',
-    'acetaminophen',
-    'ibuprofen',
-    'diclofenac',
-    'cetirizine',
-    'loratadine',
-    'pantoprazole',
-    'omeprazole',
-    'rabeprazole',
-    'famotidine',
-    'loperamide',
-    'oral rehydration',
-    'calcium',
-    'cholecalciferol',
-    'vitamin d3',
-    'folic acid',
-  ]
-  const saltLower = String(result.salt || '').toLowerCase()
-  const supports10MinOtc =
-    !saltLower.includes('+') && BLINKIT_OTC_SALTS.some((s) => saltLower.includes(s))
+  const supports10MinOtc = isBlinkitOtcMedicine(result.salt)
 
   const nearestKendra = stockList[0] || null
   const nearestOutOfStock = Boolean(nearestKendra && Number(nearestKendra.qty) === 0)
@@ -281,17 +262,7 @@ export default function MedicineGuide({
     }
   }
 
-  const quickPharmacyQuery = encodeURIComponent(
-    `${result.brand || result.salt || ''}`.trim(),
-  )
-  const quickPharmacyLinks = [
-    { name: 'Blinkit', url: `https://blinkit.com/s/?q=${quickPharmacyQuery}` },
-    { name: 'Zepto', url: `https://www.zeptonow.com/search?query=${quickPharmacyQuery}` },
-    {
-      name: 'Swiggy Instamart',
-      url: `https://www.swiggy.com/instamart/search?custom_back=true&query=${quickPharmacyQuery}`,
-    },
-  ]
+  const quickPharmacyLinks = buildQuickDeliveryLinks(result.brand || result.salt || '')
 
   const formBadge = (
     <span className="px-3 py-1.5 rounded-full bg-surface-container-low text-on-primary-container font-label text-label-sm shrink-0">

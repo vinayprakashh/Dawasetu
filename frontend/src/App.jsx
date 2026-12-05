@@ -126,6 +126,11 @@ export default function App() {
     setScreen('home')
   }
 
+  const formatErrorMessage = (err) => {
+    if (err?.isNetworkError) return t.networkError
+    return err?.message || t.networkError
+  }
+
   const handleScanFile = async (file) => {
     setErrorMessage('')
     setIsLoading(true)
@@ -149,7 +154,7 @@ export default function App() {
         setScreen('confirm')
       }
     } catch (err) {
-      setErrorMessage(err.message)
+      setErrorMessage(formatErrorMessage(err))
     } finally {
       setIsLoading(false)
       setLoadingMode('')
@@ -172,7 +177,7 @@ export default function App() {
         setScreen('confirm')
       }
     } catch (err) {
-      setErrorMessage(err.message)
+      setErrorMessage(formatErrorMessage(err))
     } finally {
       setIsLoading(false)
       setLoadingMode('')
@@ -199,7 +204,7 @@ export default function App() {
         setScreen('guide')
       }
     } catch (err) {
-      setErrorMessage(err.message)
+      setErrorMessage(formatErrorMessage(err))
     } finally {
       setSelectingId(null)
     }

@@ -88,7 +88,7 @@ export default function HomeScan({
         rightBadge={rightBadge}
       />
 
-      <main className="flex-1 px-gutter-md py-gutter-lg flex flex-col justify-center gap-gutter-lg">
+      <main className="flex-1 px-gutter-md py-gutter-md flex flex-col justify-start gap-gutter-md">
         <div className="text-center flex flex-col gap-gutter-sm">
           <h1 className="font-display text-display-lg-mobile text-on-background text-balance">
             {t.heroTitle}

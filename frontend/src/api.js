@@ -1,11 +1,14 @@
-const RAW_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+const RAW_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000')
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, '')
 
 export class ApiError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, isNetworkError = false) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.isNetworkError = isNetworkError
   }
 }
 
@@ -14,10 +17,11 @@ async function requestJson(path, options = {}) {
   let response
   try {
     response = await fetch(url, options)
-  } catch (err) {
+  } catch {
     throw new ApiError(
-      err?.message || 'Cannot reach DawaSetu backend server.',
+      'Cannot connect to the DawaSetu backend server (port 8000). Make sure the backend server is running and try again.',
       0,
+      true,
     )
   }
 

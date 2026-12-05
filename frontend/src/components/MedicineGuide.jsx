@@ -99,7 +99,7 @@ export default function MedicineGuide({
       const resp = await checkExpiryDate(expiryInput.trim())
       setExpiryState(resp)
     } catch (err) {
-      setExpiryError(err.message)
+      setExpiryError(err?.isNetworkError ? t.networkError : err.message)
     } finally {
       setExpiryLoading(false)
     }

@@ -40,7 +40,7 @@ export default function TopBar({
                 {title}
               </span>
               {subtitle ? (
-                <span className="font-mono text-mono-md text-label-sm text-on-surface-variant truncate">
+                <span className="font-label text-label-sm text-on-surface-variant truncate">
                   {subtitle}
                 </span>
               ) : null}

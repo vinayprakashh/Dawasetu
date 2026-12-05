@@ -15,7 +15,7 @@ export default function KendraList({ lang, onLangChange, t, onBack, onHome }) {
       const data = await searchKendras(filterArea)
       setKendras(data.kendras || [])
     } catch (err) {
-      setErrorMessage(err.message)
+      setErrorMessage(err?.isNetworkError ? t.networkError : err.message)
       setKendras([])
     } finally {
       setLoading(false)

@@ -107,8 +107,15 @@ async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
     try:
         raw_bytes = await _read_upload_bounded(photo, settings.scan_max_bytes)
         extraction = await extract_strip_info(raw_bytes, settings)
+    except HTTPException:
+        raise
     except ScanError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not process uploaded photo. Please try a JPG or PNG photo or use typed search.",
+        ) from exc
     finally:
         await photo.close()
 

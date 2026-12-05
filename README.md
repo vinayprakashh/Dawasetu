@@ -64,7 +64,7 @@ From repository root:
 
 ## Frontend Setup & Run Commands
 
-Copy `frontend/.env.example` to `frontend/.env` if your backend runs on a non-default URL (default is `http://localhost:8000`):
+In `npm run dev` mode, Vite automatically proxies `/api/*` requests to the backend at `http://127.0.0.1:8000` (no `.env` file needed for local development). Copy `frontend/.env.example` to `frontend/.env` only if you want to point standalone builds to a custom backend URL.
 
 ```powershell
 cd frontend

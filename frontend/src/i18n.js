@@ -16,6 +16,8 @@ export const TRANSLATIONS = {
     searchingBtn: 'Searching...',
     privacyFooter: 'No photos or personal data are saved.',
     emptySearchError: 'Please enter a medicine name first.',
+    networkError:
+      'Cannot connect to the DawaSetu backend server (port 8000). Make sure the backend server is running and try again.',
 
     // Confirm Medicine screen
     safetyStep: 'Safety Check',
@@ -116,6 +118,8 @@ export const TRANSLATIONS = {
     searchingBtn: 'ಹುಡುಕಲಾಗುತ್ತಿದೆ...',
     privacyFooter: 'ಯಾವುದೇ ಫೋಟೋ ಅಥವಾ ವೈಯಕ್ತಿಕ ಮಾಹಿತಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.',
     emptySearchError: 'ದಯವಿಟ್ಟು ಮೊದಲು ಔಷಧಿಯ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.',
+    networkError:
+      'DawaSetu ಬ್ಯಾಕ್‌ಎಂಡ್ ಸರ್ವರ್ (port 8000) ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆಯೇ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
 
     // Confirm Medicine screen
     safetyStep: 'ಸುರಕ್ಷತಾ ಪರಿಶೀಲನೆ',

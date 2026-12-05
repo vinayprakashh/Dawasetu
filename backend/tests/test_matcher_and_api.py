@@ -382,3 +382,34 @@ def test_audit_suspicious_brands_read_only_detection(tmp_path: Path) -> None:
     )
     # Audit script must never edit CSV data
     assert csv_path.read_text(encoding="utf-8") == original
+
+
+def test_short_search_terms_avoid_unrelated_prefix_matches(tmp_path: Path, monkeypatch) -> None:
+    # Real catalog: searching "ORS" must not return unrelated Orsacot or Orsamide brands
+    client = TestClient(app_main.app)
+    real_ors = client.get("/search", params={"q": "ORS"}).json()
+    assert real_ors == {"status": "not_found", "candidates": []}
+
+    # Synthetic catalog with an actual ORS brand alongside Orsacot/Orsamide
+    brands_csv = tmp_path / "brands.csv"
+    brands_csv.write_text(
+        ",".join(BRANDS_HEADERS)
+        + "\n"
+        + "b1,Orsacot 6mg Tablet,Deflazacort,6mg,Tablet,10,90.00\n"
+        + "b2,Orsamide 10mg Tablet,Torasemide,10mg,Tablet,10,60.00\n"
+        + "b3,Electral ORS Sachet,Oral Rehydration Salts,21.8g,Powder,1,22.00\n"
+        + "b4,Dolopar 650 Tablet,Paracetamol,650mg,Tablet,15,30.00\n"
+        + "b5,Dolo 650 Tablet,Paracetamol,650mg,Tablet,15,32.00\n",
+        encoding="utf-8",
+    )
+    custom_settings = replace(get_settings(), brands_path=brands_csv)
+    monkeypatch.setattr(app_main, "_active_settings", lambda: custom_settings)
+
+    ors_matches = client.get("/search", params={"q": "ORS"}).json()
+    assert ors_matches["status"] == "ok"
+    assert [c["id"] for c in ors_matches["candidates"]] == ["b3"]
+
+    # Exact word "Dolo" outranks prefix "Dolopar"
+    dolo_matches = client.get("/search", params={"q": "Dolo"}).json()
+    assert dolo_matches["status"] == "ok"
+    assert [c["id"] for c in dolo_matches["candidates"]] == ["b5", "b4"]

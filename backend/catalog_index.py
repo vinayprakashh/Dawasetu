@@ -200,12 +200,16 @@ def _open_readonly(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
 
 
-def _fts_query_from_tokens(tokens: list[str], column: str | None = None) -> str:
+def _fts_query_from_tokens(
+    tokens: list[str],
+    column: str | None = None,
+    prefix: bool = True,
+) -> str:
     clauses: list[str] = []
     for raw in tokens:
         cleaned = "".join(ch for ch in raw if ch.isalnum())
         if len(cleaned) >= 2:
-            term = f'"{cleaned}"*'
+            term = f'"{cleaned}"*' if prefix else f'"{cleaned}"'
             clauses.append(f"{column} : {term}" if column else term)
     return " AND ".join(clauses)
 
@@ -245,10 +249,10 @@ def search_brands_indexed(
             rec = _row_to_brand(row)
             candidates_by_id[rec.id] = rec
 
-        # 2. FTS5 word/number prefix query across brand, salt, strength
+        # 2. Exact-token FTS5 query first so short whole words are not crowded out by prefix hits
         fts_tokens = [w for w in q_words if len(w) >= 2] + [n for n in q_numbers if len(n) >= 2]
-        fts_query = _fts_query_from_tokens(fts_tokens)
-        if fts_query:
+        exact_fts_query = _fts_query_from_tokens(fts_tokens, prefix=False)
+        if exact_fts_query:
             for row in cur.execute(
                 """
                 SELECT b.id, b.brand, b.salt, b.strength, b.form, b.pack_size, b.mrp
@@ -256,15 +260,33 @@ def search_brands_indexed(
                 JOIN brands b ON b.rowid = brands_fts.rowid
                 WHERE brands_fts MATCH ?
                 ORDER BY bm25(brands_fts, 10.0, 2.0, 5.0), length(b.brand_low) ASC
-                LIMIT 800
+                LIMIT 300
                 """,
-                (fts_query,),
+                (exact_fts_query,),
             ):
                 rec = _row_to_brand(row)
                 candidates_by_id[rec.id] = rec
 
-        # 3. Mid-word substring / 1-char query fallback if narrow prefix found too few rows
-        if len(candidates_by_id) < limit:
+        # 3. FTS5 word/number prefix query when at least one word allows prefix matching (>=4 chars)
+        if any(len(w) >= 4 for w in q_words) or (not q_words and q_numbers):
+            fts_query = _fts_query_from_tokens(fts_tokens, prefix=True)
+            if fts_query:
+                for row in cur.execute(
+                    """
+                    SELECT b.id, b.brand, b.salt, b.strength, b.form, b.pack_size, b.mrp
+                    FROM brands_fts
+                    JOIN brands b ON b.rowid = brands_fts.rowid
+                    WHERE brands_fts MATCH ?
+                    ORDER BY bm25(brands_fts, 10.0, 2.0, 5.0), length(b.brand_low) ASC
+                    LIMIT 800
+                    """,
+                    (fts_query,),
+                ):
+                    rec = _row_to_brand(row)
+                    candidates_by_id[rec.id] = rec
+
+        # 4. Mid-word substring fallback only for longer queries (>=4 chars)
+        if len(candidates_by_id) < limit and len(q_norm) >= 4:
             like_pattern = f"%{q_norm}%"
             for row in cur.execute(
                 """

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from collections.abc import Set as AbstractSet
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import re
 from datetime import date
@@ -137,6 +137,46 @@ def _word_tokens_match(query_words: list[str], target_text: str) -> bool:
         any(tw == qw or tw.startswith(qw) for tw in target_words)
         for qw in query_words
     )
+
+
+def _query_word_matches_target(query_word: str, target_words: Sequence[str]) -> bool:
+    """Require exact whole-word matches for short queries (<=3 chars) to prevent unrelated prefix hits."""
+    if len(query_word) <= 3:
+        return any(tw == query_word for tw in target_words)
+    return any(tw == query_word or tw.startswith(query_word) for tw in target_words)
+
+
+def _score_search_candidate(
+    q_norm: str,
+    q_words: list[str],
+    brand_norm: str,
+    brand_words: Sequence[str],
+    bs_words: Sequence[str],
+    all_words: Sequence[str],
+) -> int | None:
+    """Rank search match strictly: exact brand -> exact brand words -> prefix/substring -> salt."""
+    if not q_words:
+        if brand_norm == q_norm:
+            return 0
+        if brand_norm.startswith(q_norm):
+            return 1
+        if q_norm in brand_norm:
+            return 2
+        return 3
+
+    if not all(_query_word_matches_target(qw, all_words) for qw in q_words):
+        return None
+
+    in_bs = all(_query_word_matches_target(qw, bs_words) for qw in q_words)
+    if brand_norm == q_norm:
+        return 0
+    if all(any(tw == qw for tw in brand_words) for qw in q_words):
+        return 1
+    if in_bs and (brand_norm.startswith(q_norm) or q_norm in brand_norm):
+        return 2
+    if in_bs:
+        return 3
+    return 4
 
 
 def _numbers_match(query_numbers: list[str], target_text: str) -> bool:
@@ -426,25 +466,10 @@ def _search_brands_indexed(
         if q_numbers and not all(num in bs_nums for num in q_numbers):
             continue
 
-        if brand_norm == q_norm:
-            rank = 0
-        elif brand_norm.startswith(q_norm):
-            rank = 1
-        elif q_norm in brand_norm:
-            rank = 2
-        elif not q_words or all(
-            any(tw == qw or tw.startswith(qw) for tw in bs_words)
-            for qw in q_words
-        ):
-            rank = 3
-        elif all(
-            any(tw == qw or tw.startswith(qw) for tw in all_words)
-            for qw in q_words
-        ):
-            rank = 4
-        else:
+        brand_words = _extract_word_tokens(brand_norm)
+        rank = _score_search_candidate(q_norm, q_words, brand_norm, brand_words, bs_words, all_words)
+        if rank is None:
             continue
-
         scored.append((rank, brand_norm, record))
 
     scored.sort(key=lambda item: (item[0], item[1]))
@@ -481,19 +506,12 @@ def search_brands(
         if not _numbers_match(q_numbers, brand_and_strength):
             continue
 
-        if brand_norm == q_norm:
-            rank = 0
-        elif brand_norm.startswith(q_norm):
-            rank = 1
-        elif q_norm in brand_norm:
-            rank = 2
-        elif _word_tokens_match(q_words, brand_and_strength):
-            rank = 3
-        elif _word_tokens_match(q_words, all_fields):
-            rank = 4
-        else:
+        brand_words = _extract_word_tokens(brand_norm)
+        bs_words = _extract_word_tokens(brand_and_strength)
+        all_words = _extract_word_tokens(all_fields)
+        rank = _score_search_candidate(q_norm, q_words, brand_norm, brand_words, bs_words, all_words)
+        if rank is None:
             continue
-
         scored.append((rank, brand_norm, record))
 
     scored.sort(key=lambda item: (item[0], item[1]))

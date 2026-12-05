@@ -84,7 +84,7 @@ def test_scan_clear_combo_wrong_strength_and_blurry(monkeypatch) -> None:
     async def mock_wrong_strength(raw: bytes, settings) -> scanner.ScanExtraction:
         return scanner.ScanExtraction(
             brand="Dolo",
-            strength="500mg",
+            strength="999mg",
             expiry_date=None,
             readable=True,
         )

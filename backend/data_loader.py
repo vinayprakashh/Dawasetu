@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 BRANDS_HEADERS = ["id", "brand", "salt", "strength", "form", "pack_size", "mrp"]
@@ -117,13 +118,13 @@ def _read_csv_rows(path: Path, expected_headers: list[str]) -> list[tuple[int, d
         return rows
 
 
-def load_brands(path: Path = DEFAULT_BRANDS_PATH) -> list[BrandRecord]:
-    """Load and strictly validate branded medicine rows from brands.csv."""
-    file_name = path.name
+@lru_cache(maxsize=8)
+def _load_brands_cached(resolved_path: Path, mtime_ns: int, size: int) -> tuple[BrandRecord, ...]:
+    file_name = resolved_path.name
     seen_ids: set[str] = set()
     records: list[BrandRecord] = []
 
-    for row_num, row in _read_csv_rows(path, BRANDS_HEADERS):
+    for row_num, row in _read_csv_rows(resolved_path, BRANDS_HEADERS):
         record_id = _require_non_empty(row["id"], "id", file_name, row_num)
         if record_id in seen_ids:
             raise DataValidationError(
@@ -142,7 +143,17 @@ def load_brands(path: Path = DEFAULT_BRANDS_PATH) -> list[BrandRecord]:
                 mrp=_parse_positive_float(row["mrp"], "mrp", file_name, row_num),
             )
         )
-    return records
+    return tuple(records)
+
+
+def load_brands(path: Path = DEFAULT_BRANDS_PATH) -> list[BrandRecord]:
+    """Load and strictly validate branded medicine rows from brands.csv."""
+    if not path.exists():
+        raise DataValidationError(f"CSV file not found: {path}")
+    if not path.is_file():
+        raise DataValidationError(f"CSV path is not a file: {path}")
+    stat = path.stat()
+    return list(_load_brands_cached(path.resolve(), stat.st_mtime_ns, stat.st_size))
 
 
 def load_generics(path: Path = DEFAULT_GENERICS_PATH) -> list[GenericRecord]:

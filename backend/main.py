@@ -9,28 +9,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from catalog_index import (
+    ensure_brand_index,
+    get_brand_by_id,
+    get_brands_by_ids,
+    match_scan_candidates_indexed,
+    search_brands_indexed,
+)
 from config import Settings, get_settings
-from data_loader import load_brands, load_generics, load_kendras
+from data_loader import load_generics, load_kendras
 from matcher import (
     build_result,
     candidate_to_dict,
     check_expiry_date,
     compute_monthly_savings_total,
-    match_scan_candidates,
-    search_brands,
     search_kendras,
-    warm_brand_index,
 )
 from scanner import ScanError, extract_strip_info
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Pre-load CSV catalogs and warm the search index on server startup."""
+    """Ensure SQLite FTS5 catalog index & small CSVs are ready at startup without keeping 220k rows in RAM."""
     settings = _active_settings()
     try:
-        brands = load_brands(settings.brands_path)
-        warm_brand_index(brands)
+        ensure_brand_index(settings.brands_path)
         load_generics(settings.generics_path)
         load_kendras(settings.kendras_path)
     except Exception:
@@ -113,8 +116,7 @@ def health() -> dict[str, str]:
 def search(q: str = Query("", description="Medicine brand or query text")) -> dict[str, Any]:
     """Search known medicines by typed query; returns up to 3 candidates."""
     settings = _active_settings()
-    brands = load_brands(settings.brands_path)
-    matches = search_brands(q, brands, limit=3)
+    matches = search_brands_indexed(q, settings.brands_path, limit=3)
     if not matches:
         return {"status": "not_found", "candidates": []}
     return {
@@ -151,11 +153,10 @@ async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
             "expiry_status": expiry_info["expiry_status"],
         }
 
-    brands = load_brands(settings.brands_path)
-    matches = match_scan_candidates(
+    matches = match_scan_candidates_indexed(
         brand=extraction.brand,
         strength=extraction.strength,
-        brands=brands,
+        brands_path=settings.brands_path,
         limit=3,
     )
     if not matches:
@@ -182,7 +183,7 @@ def result(
 ) -> dict[str, Any]:
     """Return confirmed medicine pricing comparison, savings, audio URL, and warning."""
     settings = _active_settings()
-    brands = load_brands(settings.brands_path)
+    brands = get_brand_by_id(brand_id, settings.brands_path)
     generics = load_generics(settings.generics_path)
     return build_result(
         brand_id=brand_id,
@@ -198,7 +199,7 @@ def result(
 def savings_total(payload: SavingsTotalRequest) -> dict[str, Any]:
     """Calculate combined monthly savings across multiple confirmed medicines."""
     settings = _active_settings()
-    brands = load_brands(settings.brands_path)
+    brands = get_brands_by_ids([item.id for item in payload.items], settings.brands_path)
     generics = load_generics(settings.generics_path)
     items = [(item.id, item.tablets_per_month) for item in payload.items]
     return compute_monthly_savings_total(

@@ -19,7 +19,7 @@ class DataValidationError(ValueError):
     """Raised when a CSV data file is missing, malformed, or contains invalid values."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BrandRecord:
     id: str
     brand: str
@@ -30,7 +30,7 @@ class BrandRecord:
     mrp: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GenericRecord:
     salt: str
     strength: str
@@ -39,7 +39,7 @@ class GenericRecord:
     price: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class KendraRecord:
     id: str
     name: str

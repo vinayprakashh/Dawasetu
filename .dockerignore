@@ -9,3 +9,4 @@ backend/__pycache__/
 backend/.pytest_cache/
 backend/tests/
 *.md
+backend/.catalog_cache.sqlite*

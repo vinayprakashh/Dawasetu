@@ -8,3 +8,4 @@ __pycache__/
 tests/
 Dockerfile
 .dockerignore
+.catalog_cache.sqlite*

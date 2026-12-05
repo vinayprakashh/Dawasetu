@@ -144,7 +144,143 @@ def _numbers_match(query_numbers: list[str], target_text: str) -> bool:
     return all(num in target_numbers for num in query_numbers)
 
 
-def candidate_to_dict(record: BrandRecord) -> dict[str, str]:
+_SALT_CONDITION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "paracetamol": ("Headache", "Body pain", "Fever"),
+    "acetaminophen": ("Headache", "Body pain", "Fever"),
+    "ibuprofen": ("Pain", "Swelling", "Fever"),
+    "aceclofenac": ("Joint pain", "Body pain", "Swelling"),
+    "diclofenac": ("Joint pain", "Muscle pain", "Swelling"),
+    "nimesulide": ("Pain", "Fever", "Swelling"),
+    "naproxen": ("Joint pain", "Migraine", "Swelling"),
+    "etoricoxib": ("Joint pain", "Arthritis", "Swelling"),
+    "tramadol": ("Moderate pain", "Body pain"),
+    "aspirin": ("Pain", "Fever", "Heart care"),
+    "mefenamic acid": ("Period pain", "Body pain", "Fever"),
+    "pantoprazole": ("Acidity", "Heartburn", "Gas"),
+    "rabeprazole": ("Acidity", "Acid reflux", "Ulcer"),
+    "omeprazole": ("Acidity", "Heartburn", "Ulcer"),
+    "esomeprazole": ("Acidity", "GERD", "Heartburn"),
+    "lansoprazole": ("Acidity", "Ulcer"),
+    "ranitidine": ("Acidity", "Heartburn"),
+    "famotidine": ("Acidity", "Heartburn"),
+    "domperidone": ("Nausea", "Vomiting", "Bloating"),
+    "ondansetron": ("Nausea", "Vomiting"),
+    "telmisartan": ("High BP", "Hypertension"),
+    "amlodipine": ("High BP", "Chest pain"),
+    "losartan": ("High BP", "Hypertension"),
+    "olmesartan": ("High BP", "Hypertension"),
+    "metoprolol": ("High BP", "Heart rate"),
+    "atenolol": ("High BP", "Chest pain"),
+    "propranolol": ("High BP", "Migraine", "Anxiety"),
+    "ramipril": ("High BP", "Heart care"),
+    "enalapril": ("High BP", "Heart care"),
+    "furosemide": ("Swelling", "High BP"),
+    "torasemide": ("Swelling", "High BP"),
+    "atorvastatin": ("Cholesterol", "Heart care"),
+    "rosuvastatin": ("Cholesterol", "Heart care"),
+    "clopidogrel": ("Blood thinner", "Heart care"),
+    "metformin": ("Diabetes", "Blood sugar"),
+    "metformin hydrochloride": ("Diabetes", "Blood sugar"),
+    "glimepiride": ("Diabetes", "Blood sugar"),
+    "gliclazide": ("Diabetes", "Blood sugar"),
+    "sitagliptin": ("Diabetes", "Blood sugar"),
+    "vildagliptin": ("Diabetes", "Blood sugar"),
+    "teneligliptin": ("Diabetes", "Blood sugar"),
+    "dapagliflozin": ("Diabetes", "Blood sugar"),
+    "empagliflozin": ("Diabetes", "Blood sugar"),
+    "amoxycillin": ("Bacterial infection", "Throat", "Ear"),
+    "clavulanic acid": ("Bacterial infection",),
+    "azithromycin": ("Bacterial infection", "Throat", "Chest"),
+    "cefixime": ("Bacterial infection", "UTI", "Throat"),
+    "cefpodoxime": ("Bacterial infection", "Respiratory"),
+    "cefuroxime": ("Bacterial infection", "Sinus", "Chest"),
+    "ceftriaxone": ("Bacterial infection",),
+    "ciprofloxacin": ("Bacterial infection", "UTI"),
+    "ofloxacin": ("Bacterial infection", "Stomach", "UTI"),
+    "levofloxacin": ("Bacterial infection", "Chest", "Sinus"),
+    "ornidazole": ("Stomach infection", "Diarrhea"),
+    "metronidazole": ("Stomach infection", "Dental"),
+    "doxycycline": ("Bacterial infection", "Acne"),
+    "albendazole": ("Worm infection",),
+    "ivermectin": ("Parasite infection",),
+    "fluconazole": ("Fungal infection",),
+    "itraconazole": ("Fungal infection",),
+    "cetirizine": ("Allergy", "Sneezing", "Cold"),
+    "levocetirizine": ("Allergy", "Sneezing", "Itching"),
+    "fexofenadine": ("Allergy", "Sneezing", "Hives"),
+    "loratadine": ("Allergy", "Sneezing"),
+    "montelukast": ("Asthma", "Allergy", "Breathing"),
+    "chlorpheniramine": ("Cold", "Sneezing", "Allergy"),
+    "phenylephrine": ("Blocked nose", "Cold"),
+    "ambroxol": ("Wet cough", "Mucus"),
+    "bromhexine": ("Wet cough", "Mucus"),
+    "dextromethorphan": ("Dry cough",),
+    "guaifenesin": ("Chest congestion", "Mucus"),
+    "salbutamol": ("Asthma", "Breathing"),
+    "levosalbutamol": ("Asthma", "Breathing"),
+    "terbutaline": ("Asthma", "Breathing"),
+    "budesonide": ("Asthma", "Allergy"),
+    "thyroxine": ("Thyroid",),
+    "levothyroxine": ("Thyroid",),
+    "pregabalin": ("Nerve pain",),
+    "gabapentin": ("Nerve pain",),
+    "methylcobalamin": ("Nerve health", "Vitamin B12"),
+    "sertraline": ("Depression", "Anxiety"),
+    "escitalopram": ("Depression", "Anxiety"),
+    "alprazolam": ("Anxiety", "Sleep"),
+    "clonazepam": ("Anxiety", "Seizures"),
+    "betahistine": ("Vertigo", "Dizziness"),
+    "sildenafil": ("Erectile dysfunction",),
+    "tadalafil": ("Erectile dysfunction",),
+    "finasteride": ("Hair loss", "Prostate"),
+    "tamsulosin": ("Prostate", "Urinary flow"),
+    "ursodeoxycholic acid": ("Liver care", "Gallstones"),
+    "calcium": ("Bone strength", "Calcium"),
+    "vitamin d3": ("Bone strength", "Vitamin D"),
+    "cholecalciferol": ("Bone strength", "Vitamin D"),
+    "folic acid": ("Anemia", "Nutrition"),
+    "ferrous ascorbate": ("Anemia", "Iron"),
+    "caffeine": ("Headache", "Alertness"),
+    "drotaverine": ("Stomach cramps", "Spasm"),
+    "hyoscine": ("Stomach cramps",),
+    "loperamide": ("Diarrhea",),
+    "prednisolone": ("Inflammation", "Allergy"),
+    "deflazacort": ("Inflammation", "Allergy"),
+    "hydroxyzine": ("Itching", "Allergy", "Anxiety"),
+    "trypsin": ("Swelling", "Wound healing"),
+    "chymotrypsin": ("Swelling", "Wound healing"),
+    "serratiopeptidase": ("Swelling", "Pain"),
+}
+
+
+def get_condition_keywords(salt: str) -> list[str]:
+    """Return short condition keywords for a medicine salt or combination salt."""
+    norm = normalize_salt(salt)
+    if not norm:
+        return []
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for part in norm.split("+"):
+        token = part.strip()
+        if not token:
+            continue
+        matched = _SALT_CONDITION_KEYWORDS.get(token)
+        if matched is None:
+            for key, vals in _SALT_CONDITION_KEYWORDS.items():
+                if key in token:
+                    matched = vals
+                    break
+        if matched:
+            for kw in matched:
+                if kw not in seen:
+                    seen.add(kw)
+                    keywords.append(kw)
+                    if len(keywords) >= 4:
+                        return keywords
+    return keywords
+
+
+def candidate_to_dict(record: BrandRecord) -> dict[str, Any]:
     """Serialize a BrandRecord into the API candidate shape."""
     return {
         "id": record.id,
@@ -152,6 +288,7 @@ def candidate_to_dict(record: BrandRecord) -> dict[str, str]:
         "salt": record.salt,
         "strength": record.strength,
         "form": record.form,
+        "conditions": get_condition_keywords(record.salt),
     }
 
 
@@ -503,6 +640,7 @@ def _not_found_result(brand: BrandRecord | None = None) -> dict[str, Any]:
         "salt": brand.salt if brand else None,
         "strength": brand.strength if brand else None,
         "form": brand.form if brand else None,
+        "conditions": get_condition_keywords(brand.salt) if brand else [],
         "brand_price_per_tablet": None,
         "generic_price_per_tablet": None,
         "saving_per_tablet": None,
@@ -596,6 +734,7 @@ def build_result(
         "salt": brand.salt,
         "strength": brand.strength,
         "form": brand.form,
+        "conditions": get_condition_keywords(brand.salt),
         "brand_price_per_tablet": float(brand_ppt),
         "generic_price_per_tablet": float(generic_ppt),
         "saving_per_tablet": float(saving_ppt),

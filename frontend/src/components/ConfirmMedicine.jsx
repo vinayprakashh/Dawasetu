@@ -144,6 +144,21 @@ export default function ConfirmMedicine({
                           {candidate.form}
                         </span>
                       </div>
+                      {Array.isArray(candidate.conditions) && candidate.conditions.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                          <span className="font-label text-label-sm text-on-surface-variant">
+                            {lang === 'kn' ? 'ಬಳಕೆ:' : 'For:'}
+                          </span>
+                          {candidate.conditions.map((cond) => (
+                            <span
+                              key={cond}
+                              className="px-2 py-0.5 rounded-full bg-emerald-soft text-on-emerald-container font-label text-label-sm"
+                            >
+                              {cond}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                   <button

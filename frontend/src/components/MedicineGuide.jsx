@@ -203,6 +203,21 @@ export default function MedicineGuide({
           <div className="rounded-lg bg-primary-soft border border-outline-variant p-3 text-on-primary-container font-body text-body-md">
             {localizedSummary}
           </div>
+          {Array.isArray(result.conditions) && result.conditions.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 px-1">
+              <span className="font-label text-label-sm text-on-surface-variant">
+                {lang === 'kn' ? 'ಬಳಕೆ:' : 'For:'}
+              </span>
+              {result.conditions.map((cond) => (
+                <span
+                  key={cond}
+                  className="px-2.5 py-0.5 rounded-full bg-emerald-soft text-on-emerald-container font-label text-label-sm"
+                >
+                  {cond}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </section>
 
         {/* 2. Price & Savings Comparison Card */}

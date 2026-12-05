@@ -9,6 +9,8 @@ export default function NotFound({
   reason = 'not_found',
   unverifiedBrand = null,
   unverifiedMessage = '',
+  cheaperBrands = [],
+  epharmacyLinks = [],
   errorDetail = '',
   onScanAgain,
   onTypeManually,
@@ -130,6 +132,58 @@ export default function NotFound({
             <span className="font-body text-body-md text-on-surface">{t.tipPharmacist}</span>
           </div>
         </section>
+
+        {isNoExactGeneric && cheaperBrands.length > 0 ? (
+          <section className="bg-surface border-2 border-primary rounded-lg p-4 flex flex-col gap-3">
+            <h2 className="font-title text-title-md text-on-surface">
+              Cheaper Same-Salt Brands (from Catalog)
+            </h2>
+            <div className="flex flex-col gap-2">
+              {cheaperBrands.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-md bg-surface-container-low border border-outline-variant p-3 flex items-center justify-between gap-2"
+                >
+                  <div className="flex flex-col min-w-0">
+                    <span className="font-label text-label-lg text-on-surface truncate">
+                      {item.brand}
+                    </span>
+                    <span className="font-body text-label-sm text-on-surface-variant">
+                      {item.strength} • {item.form}
+                    </span>
+                  </div>
+                  <span className="font-headline text-title-md text-emerald shrink-0 tabular-nums">
+                    ₹{Number(item.price_per_tablet).toFixed(2)}/tab
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {isNoExactGeneric && epharmacyLinks.length > 0 ? (
+          <section className="bg-surface border border-outline-variant rounded-lg p-4 flex flex-col gap-2.5">
+            <h2 className="font-title text-title-md text-on-surface">
+              Check Live Prices on E-Pharmacies
+            </h2>
+            <div className="grid grid-cols-2 gap-2">
+              {epharmacyLinks.map((link) => (
+                <a
+                  key={link.name}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-12 px-3 py-2.5 rounded-lg bg-primary-container text-on-primary-container border-2 border-primary font-label text-label-md flex items-center justify-center gap-1.5 text-center"
+                >
+                  <span>{link.name}</span>
+                  <span className="material-symbols-outlined text-base" aria-hidden="true">
+                    open_in_new
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <section className="flex flex-col gap-3 pb-gutter-md">
           <button

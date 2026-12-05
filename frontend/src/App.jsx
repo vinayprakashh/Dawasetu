@@ -55,6 +55,7 @@ export default function App() {
   const [tabletsPerMonth, setTabletsPerMonth] = useState(30)
 
   const [notFoundReason, setNotFoundReason] = useState('not_found')
+  const [notFoundExtras, setNotFoundExtras] = useState({ cheaper_brands: [], epharmacy_links: [] })
   const [unverifiedMessage, setUnverifiedMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const visibleErrorMessage = API_CONFIG_ERROR || errorMessage
@@ -249,6 +250,10 @@ export default function App() {
       } else if (data.status === 'not_found') {
         setResult(null)
         setNotFoundReason('no_exact_generic')
+        setNotFoundExtras({
+          cheaper_brands: Array.isArray(data.cheaper_brands) ? data.cheaper_brands : [],
+          epharmacy_links: Array.isArray(data.epharmacy_links) ? data.epharmacy_links : [],
+        })
         setUnverifiedMessage('')
         setScreen('not-found')
       } else {
@@ -388,6 +393,8 @@ export default function App() {
           reason={notFoundReason}
           unverifiedBrand={selectedCandidate}
           unverifiedMessage={unverifiedMessage}
+          cheaperBrands={notFoundExtras.cheaper_brands}
+          epharmacyLinks={notFoundExtras.epharmacy_links}
           errorDetail={errorMessage}
           onScanAgain={() => goHome(false)}
           onTypeManually={() => goHome(true)}

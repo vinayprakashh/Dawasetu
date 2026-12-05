@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 from data_loader import BrandRecord, GenericRecord, KendraRecord
 
@@ -659,7 +660,65 @@ def resolve_audio_urls(brand_id: str, audio_dir: Path) -> dict[str, str | None]:
     }
 
 
-def _not_found_result(brand: BrandRecord | None = None) -> dict[str, Any]:
+def _find_cheaper_same_salt_brands(
+    brand: BrandRecord,
+    brands: list[BrandRecord],
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    target_salt = normalize_salt(brand.salt)
+    target_strength = normalize_strength(brand.strength)
+    target_form = normalize_form(brand.form)
+    brand_ppt = _round_currency(Decimal(str(brand.mrp)) / Decimal(brand.pack_size))
+
+    cheaper: list[tuple[Decimal, str, dict[str, Any]]] = []
+    for item in brands:
+        if item.id == brand.id:
+            continue
+        if (
+            normalize_salt(item.salt) != target_salt
+            or normalize_strength(item.strength) != target_strength
+            or normalize_form(item.form) != target_form
+        ):
+            continue
+        item_ppt = _round_currency(Decimal(str(item.mrp)) / Decimal(item.pack_size))
+        if item_ppt >= brand_ppt:
+            continue
+        cheaper.append(
+            (
+                item_ppt,
+                item.brand.lower(),
+                {
+                    "id": item.id,
+                    "brand": item.brand,
+                    "salt": item.salt,
+                    "strength": item.strength,
+                    "form": item.form,
+                    "price_per_tablet": float(item_ppt),
+                },
+            )
+        )
+    cheaper.sort(key=lambda x: (x[0], x[1]))
+    return [entry[2] for entry in cheaper[:limit]]
+
+
+def _build_epharmacy_links(brand: BrandRecord) -> list[dict[str, str]]:
+    query = quote_plus(f"{brand.salt} {brand.strength}".strip())
+    return [
+        {"name": "Tata 1mg", "url": f"https://www.1mg.com/search/all?name={query}"},
+        {"name": "Apollo Pharmacy", "url": f"https://www.apollopharmacy.in/search-medicines/{query}"},
+    ]
+
+
+def _not_found_result(
+    brand: BrandRecord | None = None,
+    brands: list[BrandRecord] | None = None,
+) -> dict[str, Any]:
+    cheaper_brands = (
+        _find_cheaper_same_salt_brands(brand, brands)
+        if brand is not None and brands
+        else []
+    )
+    epharmacy_links = _build_epharmacy_links(brand) if brand is not None else []
     return {
         "status": "not_found",
         "verified": True if brand is not None else False,
@@ -669,6 +728,8 @@ def _not_found_result(brand: BrandRecord | None = None) -> dict[str, Any]:
         "strength": brand.strength if brand else None,
         "form": brand.form if brand else None,
         "conditions": get_condition_keywords(brand.salt) if brand else [],
+        "cheaper_brands": cheaper_brands,
+        "epharmacy_links": epharmacy_links,
         "brand_price_per_tablet": None,
         "generic_price_per_tablet": None,
         "saving_per_tablet": None,
@@ -724,7 +785,7 @@ def build_result(
 
     generic = match_generic(brand, generics)
     if generic is None:
-        return _not_found_result(brand)
+        return _not_found_result(brand, brands)
 
     brand_ppt = _round_currency(Decimal(str(brand.mrp)) / Decimal(brand.pack_size))
     generic_ppt = _round_currency(Decimal(str(generic.price)) / Decimal(generic.pack_size))

@@ -12,6 +12,7 @@ import KendraList from './components/KendraList'
 import MedicineGuide from './components/MedicineGuide'
 import NotFound from './components/NotFound'
 import SavingsModal from './components/SavingsModal'
+import { stopSpeaking } from './utils/speak'
 
 const LANG_KEY = 'dawasetu_lang'
 const BASKET_KEY = 'dawasetu_basket_items'
@@ -71,6 +72,7 @@ export default function App() {
 
   const handleLangChange = (nextLang) => {
     const normalized = nextLang === 'kn' ? 'kn' : 'en'
+    stopSpeaking()
     setLang(normalized)
     try {
       localStorage.setItem(LANG_KEY, normalized)

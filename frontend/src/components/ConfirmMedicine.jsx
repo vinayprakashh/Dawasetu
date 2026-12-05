@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { speakText, stopSpeaking } from '../speech'
+import { useEffect, useState } from 'react'
+import { speak, stopSpeaking } from '../utils/speak'
+import { buildMedicineSpeechText } from '../utils/kannadaSpeech'
 import TopBar from './TopBar'
 
 function formIcon(form, index) {
@@ -21,6 +22,19 @@ export default function ConfirmMedicine({
 }) {
   const [speakingKey, setSpeakingKey] = useState(null)
 
+  useEffect(() => {
+    stopSpeaking()
+    setSpeakingKey(null)
+  }, [lang])
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking()
+    }
+  }, [])
+
+  const speechLang = lang === 'kn' ? 'kn-IN' : 'en-IN'
+
   const handleSpeakCandidate = (candidate) => {
     const key = candidate.id
     if (speakingKey === key) {
@@ -28,12 +42,9 @@ export default function ConfirmMedicine({
       setSpeakingKey(null)
       return
     }
-    const text =
-      lang === 'kn'
-        ? `${candidate.brand}, ${candidate.salt} ${candidate.strength} ${candidate.form}`
-        : `${candidate.brand}, ${candidate.salt} ${candidate.strength} ${candidate.form}`
+    const text = buildMedicineSpeechText(candidate, lang)
     setSpeakingKey(key)
-    speakText(text, lang, () => setSpeakingKey(null))
+    speak(text, speechLang, () => setSpeakingKey(null))
   }
 
   const handleSpeakAll = () => {
@@ -42,14 +53,13 @@ export default function ConfirmMedicine({
       setSpeakingKey(null)
       return
     }
-    const parts = candidates.map((c, idx) =>
-      lang === 'kn'
-        ? `ಆಯ್ಕೆ ${idx + 1}: ${c.brand}, ${c.salt} ${c.strength} ${c.form}.`
-        : `Option ${idx + 1}: ${c.brand}, ${c.salt} ${c.strength} ${c.form}.`,
-    )
+    const parts = candidates.map((c, idx) => {
+      const desc = buildMedicineSpeechText(c, lang)
+      return lang === 'kn' ? `ಆಯ್ಕೆ ${idx + 1}: ${desc}` : `Option ${idx + 1}: ${desc}`
+    })
     const fullText = `${t.confirmTitle} ${parts.join(' ')}`
     setSpeakingKey('all')
-    speakText(fullText, lang, () => setSpeakingKey(null))
+    speak(fullText, speechLang, () => setSpeakingKey(null))
   }
 
   const safetyBadge = (

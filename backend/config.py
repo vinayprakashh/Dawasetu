@@ -59,7 +59,7 @@ def get_settings() -> Settings:
     """Load runtime configuration from environment / backend/.env."""
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash",
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
         openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
         openai_vision_model=os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         scan_max_bytes=_parse_int_env("SCAN_MAX_BYTES", 10 * 1024 * 1024),

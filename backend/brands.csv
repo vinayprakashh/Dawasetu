@@ -1,0 +1,11 @@
+id,brand,salt,strength,form,pack_size,mrp
+1,Dolo 650,Paracetamol,650mg,Tablet,15,32.28
+2,Calpol 500,Paracetamol,500mg,Tablet,15,15.00
+3,Pan 40,Pantoprazole,40mg,Tablet,15,192.80
+4,Telma 40,Telmisartan,40mg,Tablet,30,216.72
+5,Atorva 10,Atorvastatin,10mg,Tablet,15,80.14
+6,Glycomet 500 SR,Metformin Hydrochloride,500mg,SR Tablet,20,42.24
+7,Augmentin 625 Duo,Amoxycillin + Clavulanic Acid,500mg + 125mg,Tablet,10,196.65
+8,Amlong 5,Amlodipine,5mg,Tablet,30,80.51
+9,Azithral 500,Azithromycin,500mg,Tablet,5,126.73
+10,Allegra 120,Fexofenadine,120mg,Tablet,10,300.28

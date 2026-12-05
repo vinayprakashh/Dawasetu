@@ -1,0 +1,168 @@
+from dataclasses import replace
+from io import BytesIO
+
+import httpx
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import main as app_main
+import scanner
+from config import get_settings
+from scanner import ScanError, parse_vision_json
+
+
+def _make_png_bytes() -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_parse_vision_json_ignores_salts_and_prices_and_rejects_unsure() -> None:
+    # Even if an adversarial model returns salt/price, only brand/strength/expiry/readable are extracted.
+    parsed = parse_vision_json(
+        '```json\n{"brand": "Dolo 650", "strength": "650mg", "salt": "Fake", "price": 999, "expiry_date": "08/2028", "readable": true, "confidence": "high"}\n```'
+    )
+    assert parsed.readable is True
+    assert parsed.brand == "Dolo 650"
+    assert parsed.strength == "650mg"
+    assert parsed.expiry_date == "08/2028"
+    assert not hasattr(parsed, "salt")
+    assert not hasattr(parsed, "price")
+
+    low_conf = parse_vision_json(
+        '{"brand": "Dolo 650", "strength": "650mg", "readable": true, "confidence": "low"}'
+    )
+    assert low_conf.readable is False
+    assert low_conf.brand is None
+
+    unreadable = parse_vision_json(
+        '{"brand": null, "strength": null, "readable": false, "confidence": "low"}'
+    )
+    assert unreadable.readable is False
+
+    bad_json = parse_vision_json("not valid json")
+    assert bad_json.readable is False
+
+
+def test_scan_clear_combo_wrong_strength_and_blurry(monkeypatch) -> None:
+    client = TestClient(app_main.app)
+    img_bytes = _make_png_bytes()
+
+    async def mock_clear(raw: bytes, settings) -> scanner.ScanExtraction:
+        return scanner.ScanExtraction(
+            brand="Dolo 650",
+            strength="650mg",
+            expiry_date="12/2028",
+            readable=True,
+        )
+
+    monkeypatch.setattr(app_main, "extract_strip_info", mock_clear)
+    resp = client.post("/scan", files={"photo": ("strip.png", img_bytes, "image/png")})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["candidates"][0]["id"] == "1"
+    assert body["detected_expiry"] == "12/2028"
+    assert body["expiry_status"] == "valid"
+
+    # Combination shorthand "625mg" for Augmentin 625 Duo
+    async def mock_combo(raw: bytes, settings) -> scanner.ScanExtraction:
+        return scanner.ScanExtraction(
+            brand="Augmentin 625 Duo",
+            strength="625mg",
+            expiry_date=None,
+            readable=True,
+        )
+
+    monkeypatch.setattr(app_main, "extract_strip_info", mock_combo)
+    combo_resp = client.post("/scan", files={"photo": ("combo.png", img_bytes, "image/png")})
+    assert combo_resp.status_code == 200
+    assert combo_resp.json()["status"] == "ok"
+    assert combo_resp.json()["candidates"][0]["id"] == "7"
+
+    # Wrong strength from strip -> must return not_found
+    async def mock_wrong_strength(raw: bytes, settings) -> scanner.ScanExtraction:
+        return scanner.ScanExtraction(
+            brand="Dolo",
+            strength="500mg",
+            expiry_date=None,
+            readable=True,
+        )
+
+    monkeypatch.setattr(app_main, "extract_strip_info", mock_wrong_strength)
+    wrong_resp = client.post("/scan", files={"photo": ("wrong.png", img_bytes, "image/png")})
+    assert wrong_resp.status_code == 200
+    assert wrong_resp.json()["status"] == "not_found"
+    assert wrong_resp.json()["candidates"] == []
+
+    # Blurry / unreadable -> must return not_found
+    async def mock_blurry(raw: bytes, settings) -> scanner.ScanExtraction:
+        return scanner.ScanExtraction(
+            brand=None,
+            strength=None,
+            expiry_date=None,
+            readable=False,
+        )
+
+    monkeypatch.setattr(app_main, "extract_strip_info", mock_blurry)
+    blur_resp = client.post("/scan", files={"photo": ("blur.png", img_bytes, "image/png")})
+    assert blur_resp.status_code == 200
+    assert blur_resp.json()["status"] == "not_found"
+    assert blur_resp.json()["candidates"] == []
+
+
+def test_scan_rejects_empty_wrong_type_oversized_timeout_and_missing_key(monkeypatch) -> None:
+    client = TestClient(app_main.app)
+
+    # Empty upload
+    empty_resp = client.post("/scan", files={"photo": ("empty.png", b"", "image/png")})
+    assert empty_resp.status_code == 400
+
+    # Wrong file type disguised as .jpg
+    bad_resp = client.post(
+        "/scan",
+        files={"photo": ("fake.jpg", b"not actually an image file", "image/jpeg")},
+    )
+    assert bad_resp.status_code == 415
+
+    # Oversized upload
+    small_limit_settings = replace(get_settings(), scan_max_bytes=100)
+    monkeypatch.setattr(app_main, "_active_settings", lambda: small_limit_settings)
+    large_resp = client.post(
+        "/scan",
+        files={"photo": ("big.png", _make_png_bytes(), "image/png")},
+    )
+    assert large_resp.status_code == 413
+
+    # Restore normal limit without keys -> 503
+    no_key_settings = replace(get_settings(), gemini_api_key="", openai_api_key="")
+    monkeypatch.setattr(app_main, "_active_settings", lambda: no_key_settings)
+    no_key_resp = client.post(
+        "/scan",
+        files={"photo": ("strip.png", _make_png_bytes(), "image/png")},
+    )
+    assert no_key_resp.status_code == 503
+
+    # Timeout from vision client -> 504
+    keyed_settings = replace(get_settings(), gemini_api_key="test-key-not-real")
+    monkeypatch.setattr(app_main, "_active_settings", lambda: keyed_settings)
+
+    class TimeoutAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(scanner.httpx, "AsyncClient", TimeoutAsyncClient)
+    timeout_resp = client.post(
+        "/scan",
+        files={"photo": ("strip.png", _make_png_bytes(), "image/png")},
+    )
+    assert timeout_resp.status_code == 504

@@ -1,16 +1,30 @@
 # DawaSetu
 
-24-hour hackathon prototype: photograph or search a printed medicine strip, confirm the medicine, view the matching Jan Aushadhi generic and savings, and hear the result in Kannada.
+24-hour hackathon prototype: photograph or search a printed medicine strip, confirm the medicine, view the matching Jan Aushadhi generic and savings, hear the result in Kannada or Hindi, check expiry warnings, combine monthly savings, share on WhatsApp, and locate nearby Jan Aushadhi Kendras.
 
 ## Repository Layout
 
 - `backend/` — FastAPI backend (CSV-backed, no database, no login)
-- `frontend/` — Frontend UI (Stitch export, to be connected in a later step)
-- `API.md` — Backend API contract for frontend integration
+  - `main.py` — FastAPI endpoints (`/health`, `/search`, `/scan`, `/result/{id}`, `/savings-total`, `/kendras`, `/expiry-check`, `/audio/...`)
+  - `data_loader.py` — Strict CSV loader rejecting missing/invalid values
+  - `matcher.py` — Exact `(salt, strength, form)` matching, Decimal savings calculations, expiry checks, and Kannada/Hindi display text
+  - `scanner.py` — Strip image validation (type/size/timeout) and Gemini Vision extraction (`brand`, `strength`, optional `expiry_date`)
+  - `brands.csv`, `generics.csv`, `kendras.csv` — Medicine & Kendra CSV catalogs
+  - `audio/` — Kannada (`<id>.mp3`) and Hindi (`hi/<id>.mp3`) speaker-verified audio directory
+- `frontend/` — Frontend UI (Stitch export, to be connected)
+- `API.md` — Full backend API contract for frontend integration
 
 ## Backend Setup & Run Commands
 
-### Windows (PowerShell)
+### 1. Environment Variables (`backend/.env`)
+
+Copy `backend/.env.example` to `backend/.env` and set your `GEMINI_API_KEY` (never commit `backend/.env` to git):
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+### 2. Install & Run (Windows PowerShell)
 
 ```powershell
 cd backend
@@ -20,7 +34,7 @@ pip install -r requirements.txt
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### macOS / Linux
+### 3. Install & Run (macOS / Linux)
 
 ```bash
 cd backend
@@ -30,18 +44,17 @@ pip install -r requirements.txt
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-## Verify Setup
+## Run Tests
 
-Once the server is running, check the health endpoint:
+From repository root:
 
-```bash
-curl http://localhost:8000/health
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest -v backend\tests
 ```
 
-Expected response:
+## Quick Verification
 
-```json
-{"status":"ok"}
-```
-
-Interactive API docs are also available at `http://localhost:8000/docs`.
+- Health check: `http://localhost:8000/health` -> `{"status":"ok"}`
+- Typed search: `http://localhost:8000/search?q=Dolo%20650`
+- Confirmed result: `http://localhost:8000/result/1?tablets_per_month=30`
+- Interactive Swagger docs: `http://localhost:8000/docs`

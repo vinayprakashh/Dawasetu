@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(BACKEND_DIR / ".env")
+
+
+@dataclass(frozen=True)
+class Settings:
+    gemini_api_key: str
+    gemini_model: str
+    openai_api_key: str
+    openai_vision_model: str
+    scan_max_bytes: int
+    scan_timeout_seconds: float
+    audio_dir: Path
+    brands_path: Path
+    generics_path: Path
+    kendras_path: Path
+
+
+def _parse_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+        return value if value > 0 else default
+    except ValueError:
+        return default
+
+
+def _parse_float_env(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+        return value if value > 0 else default
+    except ValueError:
+        return default
+
+
+def get_settings() -> Settings:
+    """Load runtime configuration from environment / backend/.env."""
+    return Settings(
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash",
+        openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
+        openai_vision_model=os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
+        scan_max_bytes=_parse_int_env("SCAN_MAX_BYTES", 10 * 1024 * 1024),
+        scan_timeout_seconds=_parse_float_env("SCAN_TIMEOUT_SECONDS", 15.0),
+        audio_dir=BACKEND_DIR / "audio",
+        brands_path=BACKEND_DIR / "brands.csv",
+        generics_path=BACKEND_DIR / "generics.csv",
+        kendras_path=BACKEND_DIR / "kendras.csv",
+    )

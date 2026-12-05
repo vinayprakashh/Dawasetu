@@ -1,10 +1,30 @@
-from fastapi import FastAPI
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from config import Settings, get_settings
+from data_loader import load_brands, load_generics, load_kendras
+from matcher import (
+    build_result,
+    candidate_to_dict,
+    check_expiry_date,
+    compute_monthly_savings_total,
+    match_scan_candidates,
+    search_brands,
+    search_kendras,
+)
+from scanner import ScanError, extract_strip_info
 
 app = FastAPI(
     title="DawaSetu API",
     description="Backend API for DawaSetu medicine strip lookup and Jan Aushadhi generic comparison.",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 # Allow local development frontends (Vite / Stitch preview / React dev servers).
@@ -23,7 +43,171 @@ app.add_middleware(
 )
 
 
+class SavingsItemRequest(BaseModel):
+    id: str = Field(..., min_length=1)
+    tablets_per_month: int = Field(30, ge=1, le=1000)
+
+
+class SavingsTotalRequest(BaseModel):
+    items: list[SavingsItemRequest] = Field(default_factory=list, max_length=50)
+    lang: str = "kn"
+
+
+class ExpiryCheckRequest(BaseModel):
+    expiry_date: str = ""
+
+
+def _active_settings() -> Settings:
+    return get_settings()
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await upload.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            max_mb = max(1, max_bytes // (1024 * 1024))
+            raise HTTPException(
+                status_code=413,
+                detail=f"Photo is too large. Maximum allowed size is {max_mb} MB.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Return service health status for local connectivity checks."""
     return {"status": "ok"}
+
+
+@app.get("/search")
+def search(q: str = Query("", description="Medicine brand or query text")) -> dict[str, Any]:
+    """Search known medicines by typed query; returns up to 3 candidates."""
+    settings = _active_settings()
+    brands = load_brands(settings.brands_path)
+    matches = search_brands(q, brands, limit=3)
+    if not matches:
+        return {"status": "not_found", "candidates": []}
+    return {
+        "status": "ok",
+        "candidates": [candidate_to_dict(item) for item in matches],
+    }
+
+
+@app.post("/scan")
+async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
+    """Scan a medicine strip photo, extract brand & strength, and match against CSV data."""
+    settings = _active_settings()
+    try:
+        raw_bytes = await _read_upload_bounded(photo, settings.scan_max_bytes)
+        extraction = await extract_strip_info(raw_bytes, settings)
+    except ScanError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    finally:
+        await photo.close()
+
+    expiry_info = check_expiry_date(extraction.expiry_date)
+    if not extraction.readable:
+        return {
+            "status": "not_found",
+            "candidates": [],
+            "detected_expiry": expiry_info["expiry_date"],
+            "expiry_status": expiry_info["expiry_status"],
+        }
+
+    brands = load_brands(settings.brands_path)
+    matches = match_scan_candidates(
+        brand=extraction.brand,
+        strength=extraction.strength,
+        brands=brands,
+        limit=3,
+    )
+    if not matches:
+        return {
+            "status": "not_found",
+            "candidates": [],
+            "detected_expiry": expiry_info["expiry_date"],
+            "expiry_status": expiry_info["expiry_status"],
+        }
+
+    return {
+        "status": "ok",
+        "candidates": [candidate_to_dict(item) for item in matches],
+        "detected_expiry": expiry_info["expiry_date"],
+        "expiry_status": expiry_info["expiry_status"],
+    }
+
+
+@app.get("/result/{brand_id}")
+def result(
+    brand_id: str,
+    tablets_per_month: int = Query(30, ge=1, le=1000),
+    lang: str = Query("kn", pattern="^(kn|hi)$"),
+) -> dict[str, Any]:
+    """Return confirmed medicine pricing comparison, savings, audio URL, and warning."""
+    settings = _active_settings()
+    brands = load_brands(settings.brands_path)
+    generics = load_generics(settings.generics_path)
+    return build_result(
+        brand_id=brand_id,
+        tablets_per_month=tablets_per_month,
+        brands=brands,
+        generics=generics,
+        audio_dir=settings.audio_dir,
+        lang=lang,
+    )
+
+
+@app.post("/savings-total")
+def savings_total(payload: SavingsTotalRequest) -> dict[str, Any]:
+    """Calculate combined monthly savings across multiple confirmed medicines."""
+    settings = _active_settings()
+    brands = load_brands(settings.brands_path)
+    generics = load_generics(settings.generics_path)
+    items = [(item.id, item.tablets_per_month) for item in payload.items]
+    return compute_monthly_savings_total(
+        items=items,
+        brands=brands,
+        generics=generics,
+        audio_dir=settings.audio_dir,
+        lang=payload.lang,
+    )
+
+
+@app.get("/kendras")
+def kendras(area: str = Query("", description="Area, city, or pincode filter")) -> dict[str, Any]:
+    """Return a list of Jan Aushadhi Kendras filtered by area or pincode."""
+    settings = _active_settings()
+    records = load_kendras(settings.kendras_path)
+    matches = search_kendras(area, records, limit=10)
+    return {
+        "status": "ok" if matches else "not_found",
+        "kendras": matches,
+    }
+
+
+@app.post("/expiry-check")
+def expiry_check(payload: ExpiryCheckRequest) -> dict[str, Any]:
+    """Evaluate a user-confirmed expiry date string."""
+    return check_expiry_date(payload.expiry_date)
+
+
+@app.get("/audio/{file_path:path}")
+def get_audio(file_path: str) -> FileResponse:
+    """Serve verified .mp3 audio files from backend/audio when present."""
+    settings = _active_settings()
+    audio_root = settings.audio_dir.resolve()
+    requested = (audio_root / Path(file_path)).resolve()
+
+    if not requested.is_relative_to(audio_root) or requested.suffix.lower() != ".mp3":
+        raise HTTPException(status_code=404, detail="Audio file not found.")
+    if not requested.is_file():
+        raise HTTPException(status_code=404, detail="Audio file not found.")
+
+    return FileResponse(requested, media_type="audio/mpeg")

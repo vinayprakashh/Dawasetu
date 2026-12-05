@@ -233,7 +233,7 @@ export default function MedicineGuide({
           </div>
 
           <p className="font-body text-body-md text-on-surface-variant">
-            {t.exactSameSalt}: {result.salt} {result.strength} • {result.form}
+            {result.matched_via || `${t.exactSameSalt}: ${result.salt} ${result.strength} • ${result.form}`}
           </p>
 
           <div className="grid grid-cols-2 gap-3">
@@ -254,8 +254,13 @@ export default function MedicineGuide({
                 {formatRupees(result.generic_price_per_tablet)}
               </span>
               <span className="font-label text-label-sm text-ink">
-                {t.genericProviderTag}
+                {result.generic_name || t.genericProviderTag}
               </span>
+              {result.generic_name && (
+                <span className="font-label text-label-sm text-ink/80">
+                  {t.genericProviderTag}
+                </span>
+              )}
             </div>
           </div>
 

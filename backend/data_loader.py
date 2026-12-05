@@ -10,11 +10,13 @@ BRANDS_HEADERS = ["id", "brand", "salt", "strength", "form", "pack_size", "mrp"]
 GENERICS_HEADERS = ["salt", "strength", "form", "pack_size", "price"]
 KENDRAS_HEADERS = ["id", "name", "area", "city", "address", "pincode"]
 VERIFIED_BRANDS_HEADERS = ["id"]
+SALT_ALIASES_HEADERS = ["canonical_salt", "alias"]
 
 DEFAULT_BRANDS_PATH = Path(__file__).resolve().parent / "brands.csv"
 DEFAULT_GENERICS_PATH = Path(__file__).resolve().parent / "generics.csv"
 DEFAULT_KENDRAS_PATH = Path(__file__).resolve().parent / "kendras.csv"
 DEFAULT_VERIFIED_BRANDS_PATH = Path(__file__).resolve().parent / "verified_brands.csv"
+DEFAULT_SALT_ALIASES_PATH = Path(__file__).resolve().parent / "salt_aliases.csv"
 
 
 class DataValidationError(ValueError):
@@ -230,3 +232,39 @@ def load_verified_brand_ids(
         raise DataValidationError(f"CSV path is not a file: {path}")
     stat = path.stat()
     return _load_verified_brand_ids_cached(path.resolve(), stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=8)
+def _load_salt_aliases_cached(
+    resolved_path: Path, mtime_ns: int, size: int
+) -> tuple[tuple[str, str], ...]:
+    file_name = resolved_path.name
+    seen_aliases: dict[str, str] = {}
+    pairs: list[tuple[str, str]] = []
+
+    for row_num, row in _read_csv_rows(resolved_path, SALT_ALIASES_HEADERS):
+        canonical = _require_non_empty(row["canonical_salt"], "canonical_salt", file_name, row_num)
+        alias = _require_non_empty(row["alias"], "alias", file_name, row_num)
+        alias_key = alias.lower()
+        canonical_val = canonical.lower()
+        existing = seen_aliases.get(alias_key)
+        if existing is not None and existing != canonical_val:
+            raise DataValidationError(
+                f"{file_name} row {row_num}: conflicting canonical_salt for alias {alias!r}."
+            )
+        seen_aliases[alias_key] = canonical_val
+        pairs.append((alias_key, canonical_val))
+
+    return tuple(pairs)
+
+
+def load_salt_aliases(
+    path: Path = DEFAULT_SALT_ALIASES_PATH,
+) -> dict[str, str]:
+    """Load strictly validated salt alias mappings (alias -> canonical_salt)."""
+    if not path.exists():
+        raise DataValidationError(f"CSV file not found: {path}")
+    if not path.is_file():
+        raise DataValidationError(f"CSV path is not a file: {path}")
+    stat = path.stat()
+    return dict(_load_salt_aliases_cached(path.resolve(), stat.st_mtime_ns, stat.st_size))

@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from collections.abc import Sequence, Set as AbstractSet
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import re
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
-from data_loader import BrandRecord, GenericRecord, KendraRecord
+from data_loader import BrandRecord, GenericRecord, KendraRecord, load_salt_aliases
 
 WARNING_TEXT = "Ask a doctor or pharmacist before switching"
 UNVERIFIED_COMPOSITION_TEXT = "We could not verify the full composition. Ask a pharmacist."
@@ -38,29 +38,92 @@ _UNIT_WORDS = frozenset(
     }
 )
 
+_PHARMACOPOEIA_RE = re.compile(r"\b(?:ip|bp|usp)\b", re.IGNORECASE)
+_PUNCT_RE = re.compile(r"[^\w\s+/%.-]")
+_STRENGTH_RE = re.compile(
+    r"^\s*(\d+(?:\.\d+)?)\s*(mg|mcg|ug|g|gm|iu|%)\s*(?:/\s*(\d+(?:\.\d+)?)\s*(ml))?\s*$"
+)
+_STRENGTH_UNIT_MAP = {
+    "ug": "mcg",
+    "gm": "g",
+}
+
 _FORM_ALIASES = {
+    "tablet": "tablet",
     "tablets": "tablet",
     "tab": "tablet",
     "tabs": "tablet",
+    "film coated tablet": "tablet",
+    "film coated tablets": "tablet",
+    "film coated tab": "tablet",
+    "film coated tabs": "tablet",
+    "fc tablet": "tablet",
+    "fc tablets": "tablet",
+    "capsule": "capsule",
     "capsules": "capsule",
     "cap": "capsule",
     "caps": "capsule",
-    "sr tablets": "sr tablet",
-    "tablet sr": "sr tablet",
-    "er tablets": "er tablet",
-    "tablet er": "er tablet",
+    "syrup": "syrup",
+    "syrups": "syrup",
+    "suspension": "suspension",
+    "oral suspension": "suspension",
+    "drops": "drops",
+    "drop": "drops",
+    "oral drops": "drops",
+    "chewable tablet": "chewable tablet",
+    "chewable tablets": "chewable tablet",
+    "tablet chewable": "chewable tablet",
+    "dispersible tablet": "dt tablet",
+    "dispersible tablets": "dt tablet",
+    "tablet dispersible": "dt tablet",
+    "dt tablet": "dt tablet",
     "dt tablets": "dt tablet",
     "tablet dt": "dt tablet",
+    "odt": "odt tablet",
+    "odt tablet": "odt tablet",
+    "odt tablets": "odt tablet",
+    "orally disintegrating tablet": "odt tablet",
+    "orally disintegrating tablets": "odt tablet",
+    "md tablet": "odt tablet",
+    "md tablets": "odt tablet",
+    "tablet md": "odt tablet",
+    "sr tablet": "sr tablet",
+    "sr tablets": "sr tablet",
+    "tablet sr": "sr tablet",
+    "sustained release tablet": "sr tablet",
+    "sustained release tablets": "sr tablet",
+    "er tablet": "er tablet",
+    "er tablets": "er tablet",
+    "tablet er": "er tablet",
+    "extended release tablet": "er tablet",
+    "extended release tablets": "er tablet",
+    "xr tablet": "xr tablet",
+    "xr tablets": "xr tablet",
+    "tablet xr": "xr tablet",
+    "pr tablet": "pr tablet",
     "pr tablets": "pr tablet",
     "tablet pr": "pr tablet",
+    "cr tablet": "cr tablet",
     "cr tablets": "cr tablet",
     "tablet cr": "cr tablet",
+    "controlled release tablet": "cr tablet",
+    "controlled release tablets": "cr tablet",
+    "mr tablet": "mr tablet",
     "mr tablets": "mr tablet",
     "tablet mr": "mr tablet",
-    "md tablets": "md tablet",
-    "tablet md": "md tablet",
+    "modified release tablet": "mr tablet",
+    "modified release tablets": "mr tablet",
+    "dr tablet": "dr tablet",
     "dr tablets": "dr tablet",
     "tablet dr": "dr tablet",
+    "delayed release tablet": "dr tablet",
+    "delayed release tablets": "dr tablet",
+    "ec tablet": "ec tablet",
+    "ec tablets": "ec tablet",
+    "tablet ec": "ec tablet",
+    "enteric coated tablet": "ec tablet",
+    "enteric coated tablets": "ec tablet",
+    "sr capsule": "sr capsule",
     "sr capsules": "sr capsule",
     "capsule sr": "sr capsule",
 }
@@ -98,27 +161,99 @@ def normalize_text(value: str) -> str:
     return " ".join(value.strip().lower().split())
 
 
-def normalize_salt(salt: str) -> str:
-    """Normalize salt string while keeping combination salts intact as a whole."""
-    collapsed = normalize_text(salt)
-    parts = [part.strip() for part in collapsed.split("+")]
-    return " + ".join(part for part in parts if part)
+def _clean_salt_component(value: str) -> str:
+    """Lowercase, strip punctuation and pharmacopoeia suffixes (IP/BP/USP), collapse spaces."""
+    lowered = value.strip().lower()
+    no_punct = re.sub(r"[^\w\s]", " ", lowered)
+    no_pharm = _PHARMACOPOEIA_RE.sub(" ", no_punct)
+    return " ".join(no_pharm.split())
+
+
+def _get_default_salt_aliases() -> dict[str, str]:
+    try:
+        raw = load_salt_aliases()
+    except Exception:
+        return {}
+    return {_clean_salt_component(k): _clean_salt_component(v) for k, v in raw.items()}
+
+
+def _resolve_salt_alias(cleaned_salt: str, alias_map: Mapping[str, str]) -> str:
+    return alias_map.get(cleaned_salt, cleaned_salt)
+
+
+def normalize_salt(salt: str, salt_aliases: Mapping[str, str] | None = None) -> str:
+    """Normalize salt string, strip IP/BP/USP and punctuation, and apply explicit aliases."""
+    alias_map = (
+        {_clean_salt_component(k): _clean_salt_component(v) for k, v in salt_aliases.items()}
+        if salt_aliases is not None
+        else _get_default_salt_aliases()
+    )
+    parts: list[str] = []
+    for raw_part in salt.split("+"):
+        cleaned = _clean_salt_component(raw_part)
+        if cleaned:
+            parts.append(_resolve_salt_alias(cleaned, alias_map))
+    return " + ".join(parts)
+
+
+def _format_decimal_number(num_str: str) -> str:
+    try:
+        d = Decimal(num_str).normalize()
+        # Avoid scientific notation for integers like 1E+3
+        text = format(d, "f")
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        return text
+    except InvalidOperation:
+        return num_str
+
+
+def _normalize_single_strength(part: str) -> str:
+    cleaned = " ".join(part.strip().lower().split())
+    match = _STRENGTH_RE.match(cleaned)
+    if not match:
+        return re.sub(r"(\d)\s+(mg|mcg|ug|g|gm|ml|iu|%)\b", r"\1\2", cleaned)
+    num1, unit1, num2, unit2 = match.groups()
+    u1 = _STRENGTH_UNIT_MAP.get(unit1, unit1)
+    n1 = _format_decimal_number(num1)
+    if num2 is not None and unit2 is not None:
+        n2 = _format_decimal_number(num2)
+        return f"{n1}{u1}/{n2}{unit2}"
+    return f"{n1}{u1}"
 
 
 def normalize_strength(strength: str) -> str:
-    """Normalize strength expressions such as '650 mg' -> '650mg' and '500 mg + 125 mg'."""
-    collapsed = normalize_text(strength)
-    parts = []
-    for part in collapsed.split("+"):
-        cleaned = re.sub(r"(\d)\s+(mg|mcg|ug|g|gm|ml|iu|%)\b", r"\1\2", part.strip())
-        parts.append(cleaned)
-    return " + ".join(part for part in parts if part)
+    """Normalize strength expressions such as '10 mg' -> '10mg' and '125 mg / 5 ml' -> '125mg/5ml'."""
+    parts = [_normalize_single_strength(p) for p in strength.split("+") if p.strip()]
+    return " + ".join(parts)
 
 
 def normalize_form(form: str) -> str:
-    """Normalize singular/plural dosage form labels without conflating SR/ER/DT variants."""
-    collapsed = normalize_text(form)
+    """Normalize dosage form labels while keeping special-release and distinct forms separate."""
+    no_punct = re.sub(r"[^\w\s]", " ", form.strip().lower())
+    collapsed = " ".join(no_punct.split())
     return _FORM_ALIASES.get(collapsed, collapsed)
+
+
+def _build_composition_key(
+    salt: str,
+    strength: str,
+    alias_map: Mapping[str, str],
+) -> tuple[tuple[str, str], ...] | None:
+    """Build an order-independent multiset key of (canonical_salt, normalized_strength) pairs."""
+    salts = [
+        _resolve_salt_alias(_clean_salt_component(part), alias_map)
+        for part in salt.split("+")
+        if _clean_salt_component(part)
+    ]
+    strengths = [
+        _normalize_single_strength(part)
+        for part in strength.split("+")
+        if part.strip()
+    ]
+    if not salts or not strengths or len(salts) != len(strengths):
+        return None
+    return tuple(sorted(zip(salts, strengths)))
 
 
 def _extract_numbers(value: str) -> list[str]:
@@ -622,20 +757,40 @@ def match_scan_candidates(
     return [item[2] for item in scored[:limit]]
 
 
-def match_generic(brand: BrandRecord, generics: list[GenericRecord]) -> GenericRecord | None:
-    """Find an exact Jan Aushadhi generic where salt, strength, and form all agree."""
-    target_salt = normalize_salt(brand.salt)
-    target_strength = normalize_strength(brand.strength)
+def match_generics(
+    brand: BrandRecord,
+    generics: list[GenericRecord],
+    salt_aliases: Mapping[str, str] | None = None,
+) -> list[GenericRecord]:
+    """Find all Jan Aushadhi generics where normalized (salt, strength) set and form match, cheapest first."""
+    alias_map = (
+        {_clean_salt_component(k): _clean_salt_component(v) for k, v in salt_aliases.items()}
+        if salt_aliases is not None
+        else _get_default_salt_aliases()
+    )
+    target_comp = _build_composition_key(brand.salt, brand.strength, alias_map)
     target_form = normalize_form(brand.form)
+    if target_comp is None or not target_form:
+        return []
 
+    matches: list[GenericRecord] = []
     for generic in generics:
-        if (
-            normalize_salt(generic.salt) == target_salt
-            and normalize_strength(generic.strength) == target_strength
-            and normalize_form(generic.form) == target_form
-        ):
-            return generic
-    return None
+        gen_comp = _build_composition_key(generic.salt, generic.strength, alias_map)
+        if gen_comp == target_comp and normalize_form(generic.form) == target_form:
+            matches.append(generic)
+
+    matches.sort(key=lambda g: Decimal(str(g.price)) / Decimal(g.pack_size))
+    return matches
+
+
+def match_generic(
+    brand: BrandRecord,
+    generics: list[GenericRecord],
+    salt_aliases: Mapping[str, str] | None = None,
+) -> GenericRecord | None:
+    """Find the cheapest exact Jan Aushadhi generic where normalized salt, strength, and form agree."""
+    matches = match_generics(brand, generics, salt_aliases=salt_aliases)
+    return matches[0] if matches else None
 
 
 def _round_currency(value: Decimal) -> Decimal:
@@ -783,9 +938,10 @@ def build_result(
     if brand is None:
         return _not_found_result(None)
 
-    generic = match_generic(brand, generics)
-    if generic is None:
+    matched_generics = match_generics(brand, generics)
+    if not matched_generics:
         return _not_found_result(brand, brands)
+    generic = matched_generics[0]
 
     brand_ppt = _round_currency(Decimal(str(brand.mrp)) / Decimal(brand.pack_size))
     generic_ppt = _round_currency(Decimal(str(generic.price)) / Decimal(generic.pack_size))
@@ -841,6 +997,26 @@ def build_result(
             f"Note: {WARNING_TEXT}."
         )
 
+    generic_name = f"{generic.salt} {generic.strength} {generic.form}"
+    matched_ingredient = " ".join(
+        _PHARMACOPOEIA_RE.sub(" ", generic.salt).split()
+    ) or generic.salt
+    matched_via = f"Same active ingredient: {matched_ingredient}, {generic.strength}, {generic.form}"
+    generics_payload = [
+        {
+            "name": f"{g.salt} {g.strength} {g.form}",
+            "salt": g.salt,
+            "strength": g.strength,
+            "form": g.form,
+            "pack_size": g.pack_size,
+            "price": g.price,
+            "price_per_tablet": float(
+                _round_currency(Decimal(str(g.price)) / Decimal(g.pack_size))
+            ),
+        }
+        for g in matched_generics
+    ]
+
     return {
         "status": "ok",
         "verified": True,
@@ -849,6 +1025,9 @@ def build_result(
         "salt": brand.salt,
         "strength": brand.strength,
         "form": brand.form,
+        "generic_name": generic_name,
+        "matched_via": matched_via,
+        "generics": generics_payload,
         "conditions": get_condition_keywords(brand.salt),
         "brand_price_per_tablet": float(brand_ppt),
         "generic_price_per_tablet": float(generic_ppt),

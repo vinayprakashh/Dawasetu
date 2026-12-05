@@ -31,9 +31,31 @@ Strict rules:
 - If the image is not a medicine strip or either the brand name or strength cannot be read clearly, set "readable": false, "confidence": "low", "brand": null, and "strength": null.
 - For "expiry_date", return the exact printed expiry string (such as "08/2027" or "AUG 2027") ONLY if clearly readable, otherwise null."""
 
+_PRESCRIPTION_PROMPT = """You are reading a doctor's prescription photograph.
+Extract ONLY the prescribed medicines written on the prescription. Do NOT include patient details, doctor headers, diagnoses, vitals, or general advice (such as rest or fluid intake).
+
+Return ONLY a valid JSON object with this exact shape:
+{
+  "medicines": [
+    {
+      "name": string or null,
+      "strength": string or null,
+      "instructions": string or null,
+      "unclear": boolean
+    }
+  ]
+}
+
+Strict rules:
+- Never guess, complete, or infer blurry, cut-off, or illegible handwriting. Use null for any unreadable field and set "unclear": true.
+- Do NOT supply salts, active ingredients, generic substitutes, prices, or your own dosage advice.
+- For "instructions", copy ONLY the dosing frequency/route/duration as written on the prescription for that medicine, or null if missing or unreadable.
+- Set "unclear": true whenever any part of the medicine name, strength, or instructions is uncertain or hard to read.
+- If no medicines are visible or readable, return {"medicines": []}."""
+
 
 class ScanError(Exception):
-    """Error raised during strip photo validation or vision extraction."""
+    """Error raised during strip or prescription photo validation or vision extraction."""
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail)
@@ -47,6 +69,14 @@ class ScanExtraction:
     strength: str | None
     expiry_date: str | None
     readable: bool
+
+
+@dataclass(frozen=True)
+class PrescriptionMedicine:
+    name: str | None
+    strength: str | None
+    instructions: str | None
+    unclear: bool
 
 
 def validate_and_prepare_image(raw_bytes: bytes, max_bytes: int) -> tuple[bytes, str]:
@@ -100,8 +130,7 @@ def validate_and_prepare_image(raw_bytes: bytes, max_bytes: int) -> tuple[bytes,
         raise ScanError(415, "Could not decode uploaded image.") from exc
 
 
-def parse_vision_json(raw_text: str) -> ScanExtraction:
-    """Parse vision JSON strictly; ignore any extra keys and reject unsure reads."""
+def _strip_markdown_fences(raw_text: str) -> str:
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         lines = cleaned.splitlines()
@@ -110,6 +139,19 @@ def parse_vision_json(raw_text: str) -> ScanExtraction:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         cleaned = "\n".join(lines).strip()
+    return cleaned
+
+
+def _clean_optional_text(value: Any) -> str | None:
+    if isinstance(value, str):
+        trimmed = value.strip()
+        return trimmed or None
+    return None
+
+
+def parse_vision_json(raw_text: str) -> ScanExtraction:
+    """Parse vision JSON strictly; ignore any extra keys and reject unsure reads."""
+    cleaned = _strip_markdown_fences(raw_text)
 
     try:
         data: Any = json.loads(cleaned)
@@ -121,17 +163,9 @@ def parse_vision_json(raw_text: str) -> ScanExtraction:
 
     readable = data.get("readable") is True
     confidence = str(data.get("confidence", "")).strip().lower()
-    raw_brand = data.get("brand")
-    raw_strength = data.get("strength")
-    raw_expiry = data.get("expiry_date")
-
-    brand = raw_brand.strip() if isinstance(raw_brand, str) and raw_brand.strip() else None
-    strength = (
-        raw_strength.strip() if isinstance(raw_strength, str) and raw_strength.strip() else None
-    )
-    expiry_date = (
-        raw_expiry.strip() if isinstance(raw_expiry, str) and raw_expiry.strip() else None
-    )
+    brand = _clean_optional_text(data.get("brand"))
+    strength = _clean_optional_text(data.get("strength"))
+    expiry_date = _clean_optional_text(data.get("expiry_date"))
 
     if not readable or confidence not in {"high", "medium"} or not brand or not strength:
         return ScanExtraction(
@@ -149,10 +183,50 @@ def parse_vision_json(raw_text: str) -> ScanExtraction:
     )
 
 
+def parse_prescription_json(raw_text: str) -> list[PrescriptionMedicine]:
+    """Parse prescription vision JSON strictly into editable medicine rows without guessing."""
+    cleaned = _strip_markdown_fences(raw_text)
+
+    try:
+        data: Any = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return []
+
+    raw_items: Any = None
+    if isinstance(data, dict):
+        raw_items = data.get("medicines")
+    elif isinstance(data, list):
+        raw_items = data
+
+    if not isinstance(raw_items, list):
+        return []
+
+    medicines: list[PrescriptionMedicine] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_optional_text(item.get("name"))
+        strength = _clean_optional_text(item.get("strength"))
+        instructions = _clean_optional_text(item.get("instructions"))
+        if name is None and strength is None and instructions is None:
+            continue
+        unclear = item.get("unclear") is True or name is None
+        medicines.append(
+            PrescriptionMedicine(
+                name=name,
+                strength=strength,
+                instructions=instructions,
+                unclear=unclear,
+            )
+        )
+    return medicines
+
+
 async def _call_gemini_vision(
     image_bytes: bytes,
     mime_type: str,
     settings: Settings,
+    prompt: str = _VISION_PROMPT,
 ) -> str:
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -162,7 +236,7 @@ async def _call_gemini_vision(
         "contents": [
             {
                 "parts": [
-                    {"text": _VISION_PROMPT},
+                    {"text": prompt},
                     {
                         "inline_data": {
                             "mime_type": mime_type,
@@ -193,7 +267,7 @@ async def _call_gemini_vision(
     try:
         body = response.json()
         return body["candidates"][0]["content"]["parts"][0]["text"]
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
+    except (ValueError, KeyError, IndexError, TypeError):
         return "{}"
 
 
@@ -201,6 +275,7 @@ async def _call_openai_vision(
     image_bytes: bytes,
     mime_type: str,
     settings: Settings,
+    prompt: str = _VISION_PROMPT,
 ) -> str:
     b64 = base64.b64encode(image_bytes).decode("ascii")
     payload = {
@@ -211,7 +286,7 @@ async def _call_openai_vision(
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": _VISION_PROMPT},
+                    {"type": "text", "text": prompt},
                     {
                         "type": "image_url",
                         "image_url": {"url": f"data:{mime_type};base64,{b64}"},
@@ -244,21 +319,36 @@ async def _call_openai_vision(
         return "{}"
 
 
+async def _run_vision_prompt(
+    raw_bytes: bytes,
+    settings: Settings,
+    prompt: str,
+) -> str:
+    prepared_bytes, mime_type = validate_and_prepare_image(raw_bytes, settings.scan_max_bytes)
+
+    if settings.gemini_api_key:
+        return await _call_gemini_vision(prepared_bytes, mime_type, settings, prompt=prompt)
+    if settings.openai_api_key:
+        return await _call_openai_vision(prepared_bytes, mime_type, settings, prompt=prompt)
+    raise ScanError(
+        503,
+        "Vision API key is not configured. Set GEMINI_API_KEY in backend/.env or use typed search.",
+    )
+
+
 async def extract_strip_info(
     raw_bytes: bytes,
     settings: Settings,
 ) -> ScanExtraction:
     """Validate strip photo bytes and extract only brand, strength, and optional expiry via vision API."""
-    prepared_bytes, mime_type = validate_and_prepare_image(raw_bytes, settings.scan_max_bytes)
-
-    if settings.gemini_api_key:
-        raw_text = await _call_gemini_vision(prepared_bytes, mime_type, settings)
-    elif settings.openai_api_key:
-        raw_text = await _call_openai_vision(prepared_bytes, mime_type, settings)
-    else:
-        raise ScanError(
-            503,
-            "Vision API key is not configured. Set GEMINI_API_KEY in backend/.env or use typed search.",
-        )
-
+    raw_text = await _run_vision_prompt(raw_bytes, settings, _VISION_PROMPT)
     return parse_vision_json(raw_text)
+
+
+async def extract_prescription_info(
+    raw_bytes: bytes,
+    settings: Settings,
+) -> list[PrescriptionMedicine]:
+    """Validate prescription photo bytes and extract medicine list without guessing or dosage advice."""
+    raw_text = await _run_vision_prompt(raw_bytes, settings, _PRESCRIPTION_PROMPT)
+    return parse_prescription_json(raw_text)

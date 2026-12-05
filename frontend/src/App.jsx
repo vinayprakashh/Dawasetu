@@ -3,6 +3,7 @@ import {
   calculateMonthlySavingsTotal,
   getMedicineResult,
   scanMedicinePhoto,
+  scanPrescriptionPhoto,
   searchMedicines,
 } from './api'
 import { TRANSLATIONS } from './i18n'
@@ -11,6 +12,7 @@ import HomeScan from './components/HomeScan'
 import KendraList from './components/KendraList'
 import MedicineGuide from './components/MedicineGuide'
 import NotFound from './components/NotFound'
+import PrescriptionReview from './components/PrescriptionReview'
 import SavingsModal from './components/SavingsModal'
 import { stopSpeaking } from './utils/speak'
 
@@ -44,6 +46,8 @@ export default function App() {
   const [openManualOnHome, setOpenManualOnHome] = useState(false)
 
   const [candidates, setCandidates] = useState([])
+  const [prescriptionMedicines, setPrescriptionMedicines] = useState([])
+  const [confirmBackScreen, setConfirmBackScreen] = useState('home')
   const [scanExpiryInfo, setScanExpiryInfo] = useState(null)
   const [selectedCandidate, setSelectedCandidate] = useState(null)
   const [result, setResult] = useState(null)
@@ -148,6 +152,7 @@ export default function App() {
     setErrorMessage('')
     setIsLoading(true)
     setLoadingMode('scan')
+    setConfirmBackScreen('home')
     try {
       const data = await scanMedicinePhoto(file)
       const expiryInfo = data.detected_expiry
@@ -174,10 +179,36 @@ export default function App() {
     }
   }
 
-  const handleSearchQuery = async (query) => {
+  const handleScanPrescriptionFile = async (file) => {
+    setErrorMessage('')
+    setIsLoading(true)
+    setLoadingMode('prescription')
+    try {
+      const data = await scanPrescriptionPhoto(file)
+      const rows = Array.isArray(data?.medicines) ? data.medicines : []
+      setPrescriptionMedicines(
+        rows.map((item, idx) => ({
+          localId: `rx-${Date.now()}-${idx}`,
+          name: item?.name || '',
+          strength: item?.strength || '',
+          instructions: item?.instructions || '',
+          unclear: Boolean(item?.unclear),
+        })),
+      )
+      setScreen('prescription')
+    } catch (err) {
+      setErrorMessage(formatErrorMessage(err))
+    } finally {
+      setIsLoading(false)
+      setLoadingMode('')
+    }
+  }
+
+  const handleSearchQuery = async (query, originScreen = 'home') => {
     setErrorMessage('')
     setIsLoading(true)
     setLoadingMode('search')
+    setConfirmBackScreen(originScreen)
     setScanExpiryInfo(null)
     try {
       const data = await searchMedicines(query)
@@ -283,13 +314,29 @@ export default function App() {
           totalSaved={basketSummary.total_monthly_saving || 0}
           onOpenSavings={() => setSavingsModalOpen(true)}
           onScanFile={handleScanFile}
-          onSearchQuery={handleSearchQuery}
+          onScanPrescriptionFile={handleScanPrescriptionFile}
+          onSearchQuery={(q) => handleSearchQuery(q, 'home')}
           onOpenKendras={() => openKendrasFrom('home')}
           isLoading={isLoading}
           loadingMode={loadingMode}
           errorMessage={errorMessage}
           onClearError={() => setErrorMessage('')}
           initialManualOpen={openManualOnHome}
+        />
+      ) : null}
+
+      {screen === 'prescription' ? (
+        <PrescriptionReview
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          medicines={prescriptionMedicines}
+          onChangeMedicines={setPrescriptionMedicines}
+          onConfirmMedicineSearch={(q) => handleSearchQuery(q, 'prescription')}
+          isLoading={isLoading}
+          errorMessage={errorMessage}
+          onBack={() => goHome(false)}
+          onHome={() => goHome(false)}
         />
       ) : null}
 
@@ -304,7 +351,9 @@ export default function App() {
             setNotFoundReason('not_found')
             setScreen('not-found')
           }}
-          onBack={() => goHome(false)}
+          onBack={() =>
+            confirmBackScreen === 'prescription' ? setScreen('prescription') : goHome(false)
+          }
           selectingId={selectingId}
           errorMessage={errorMessage}
         />

@@ -8,7 +8,7 @@ from PIL import Image
 import main as app_main
 import scanner
 from config import get_settings
-from scanner import ScanError, parse_vision_json
+from scanner import ScanError, parse_prescription_json, parse_vision_json
 
 
 def _make_png_bytes() -> bytes:
@@ -166,3 +166,165 @@ def test_scan_rejects_empty_wrong_type_oversized_timeout_and_missing_key(monkeyp
         files={"photo": ("strip.png", _make_png_bytes(), "image/png")},
     )
     assert timeout_resp.status_code == 504
+
+
+def test_parse_prescription_json_preserves_nulls_ignores_extra_fields_and_allows_empty() -> None:
+    parsed = parse_prescription_json(
+        """```json
+        {
+          "medicines": [
+            {
+              "name": "Dolo 650",
+              "strength": "650mg",
+              "instructions": "1 tab SOS for fever",
+              "unclear": false,
+              "salt": "Ignored",
+              "dosage_advice": "Take 3 times daily"
+            },
+            {
+              "name": null,
+              "strength": "40mg",
+              "instructions": "",
+              "unclear": false
+            },
+            {
+              "name": null,
+              "strength": null,
+              "instructions": null,
+              "unclear": true
+            }
+          ]
+        }
+        ```"""
+    )
+    assert len(parsed) == 2
+    assert parsed[0] == scanner.PrescriptionMedicine(
+        name="Dolo 650",
+        strength="650mg",
+        instructions="1 tab SOS for fever",
+        unclear=False,
+    )
+    assert not hasattr(parsed[0], "salt")
+    assert not hasattr(parsed[0], "dosage_advice")
+
+    # Null name automatically forces unclear=True; blank string instructions become None.
+    assert parsed[1] == scanner.PrescriptionMedicine(
+        name=None,
+        strength="40mg",
+        instructions=None,
+        unclear=True,
+    )
+
+    assert parse_prescription_json('{"medicines": []}') == []
+    assert parse_prescription_json("not valid json") == []
+
+
+def test_scan_prescription_endpoint_returns_medicines_empty_and_same_validation(monkeypatch) -> None:
+    client = TestClient(app_main.app)
+    img_bytes = _make_png_bytes()
+
+    async def mock_rx(raw: bytes, settings) -> list[scanner.PrescriptionMedicine]:
+        return [
+            scanner.PrescriptionMedicine(
+                name="Telma H",
+                strength=None,
+                instructions="1 tab OD before breakfast",
+                unclear=True,
+            )
+        ]
+
+    monkeypatch.setattr(app_main, "extract_prescription_info", mock_rx)
+    resp = client.post(
+        "/scan-prescription",
+        files={"photo": ("rx.png", img_bytes, "image/png")},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "status": "ok",
+        "medicines": [
+            {
+                "name": "Telma H",
+                "strength": None,
+                "instructions": "1 tab OD before breakfast",
+                "unclear": True,
+            }
+        ],
+    }
+
+    async def mock_empty_rx(raw: bytes, settings) -> list[scanner.PrescriptionMedicine]:
+        return []
+
+    monkeypatch.setattr(app_main, "extract_prescription_info", mock_empty_rx)
+    empty_list_resp = client.post(
+        "/scan-prescription",
+        files={"photo": ("rx-empty.png", img_bytes, "image/png")},
+    )
+    assert empty_list_resp.status_code == 200
+    assert empty_list_resp.json() == {"status": "ok", "medicines": []}
+
+
+def test_scan_prescription_rejects_empty_wrong_type_oversized_timeout_and_missing_key(
+    monkeypatch,
+) -> None:
+    client = TestClient(app_main.app)
+    img_bytes = _make_png_bytes()
+
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("empty.png", b"", "image/png")},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("fake.jpg", b"not an image", "image/jpeg")},
+        ).status_code
+        == 415
+    )
+
+    small_limit = replace(get_settings(), scan_max_bytes=100)
+    monkeypatch.setattr(app_main, "_active_settings", lambda: small_limit)
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("big.png", img_bytes, "image/png")},
+        ).status_code
+        == 413
+    )
+
+    no_keys = replace(get_settings(), gemini_api_key="", openai_api_key="")
+    monkeypatch.setattr(app_main, "_active_settings", lambda: no_keys)
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("rx.png", img_bytes, "image/png")},
+        ).status_code
+        == 503
+    )
+
+    keyed_settings = replace(get_settings(), gemini_api_key="test-key-not-real")
+    monkeypatch.setattr(app_main, "_active_settings", lambda: keyed_settings)
+
+    class TimeoutAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(scanner.httpx, "AsyncClient", TimeoutAsyncClient)
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("rx.png", img_bytes, "image/png")},
+        ).status_code
+        == 504
+    )

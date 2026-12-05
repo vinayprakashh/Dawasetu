@@ -27,7 +27,7 @@ from matcher import (
     compute_monthly_savings_total,
     search_kendras,
 )
-from scanner import ScanError, extract_strip_info
+from scanner import ScanError, extract_prescription_info, extract_strip_info
 
 
 @asynccontextmanager
@@ -128,13 +128,11 @@ def search(q: str = Query("", description="Medicine brand or query text")) -> di
     }
 
 
-@app.post("/scan")
-async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
-    """Scan a medicine strip photo, extract brand & strength, and match against CSV data."""
-    settings = _active_settings()
+async def _read_and_extract_upload(photo: UploadFile, settings: Settings, extractor: Any) -> Any:
+    """Read bounded upload bytes, validate/extract via vision, and close the file cleanly."""
     try:
         raw_bytes = await _read_upload_bounded(photo, settings.scan_max_bytes)
-        extraction = await extract_strip_info(raw_bytes, settings)
+        return await extractor(raw_bytes, settings)
     except HTTPException:
         raise
     except ScanError as exc:
@@ -146,6 +144,13 @@ async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
         ) from exc
     finally:
         await photo.close()
+
+
+@app.post("/scan")
+async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
+    """Scan a medicine strip photo, extract brand & strength, and match against CSV data."""
+    settings = _active_settings()
+    extraction = await _read_and_extract_upload(photo, settings, extract_strip_info)
 
     expiry_info = check_expiry_date(extraction.expiry_date)
     if not extraction.readable:
@@ -175,6 +180,25 @@ async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
         "candidates": [candidate_to_dict(item) for item in matches],
         "detected_expiry": expiry_info["expiry_date"],
         "expiry_status": expiry_info["expiry_status"],
+    }
+
+
+@app.post("/scan-prescription")
+async def scan_prescription(photo: UploadFile = File(...)) -> dict[str, Any]:
+    """Scan a prescription photo and return an editable list of medicines without matching or dosage advice."""
+    settings = _active_settings()
+    medicines = await _read_and_extract_upload(photo, settings, extract_prescription_info)
+    return {
+        "status": "ok",
+        "medicines": [
+            {
+                "name": med.name,
+                "strength": med.strength,
+                "instructions": med.instructions,
+                "unclear": med.unclear,
+            }
+            for med in medicines
+        ],
     }
 
 

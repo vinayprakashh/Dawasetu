@@ -9,6 +9,7 @@ export default function HomeScan({
   totalSaved,
   onOpenSavings,
   onScanFile,
+  onScanPrescriptionFile,
   onSearchQuery,
   onOpenKendras,
   isLoading,
@@ -20,7 +21,9 @@ export default function HomeScan({
   const [manualOpen, setManualOpen] = useState(initialManualOpen)
   const [query, setQuery] = useState('')
   const [localError, setLocalError] = useState('')
+  const [rxConsentOpen, setRxConsentOpen] = useState(false)
   const fileInputRef = useRef(null)
+  const rxFileInputRef = useRef(null)
   const searchInputRef = useRef(null)
 
   useEffect(() => {
@@ -35,13 +38,13 @@ export default function HomeScan({
     }
   }, [manualOpen])
 
-  const handleFileChange = (event) => {
+  const handleFileSelected = (event, handler) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     setLocalError('')
     onClearError?.()
-    onScanFile(file)
+    handler?.(file)
   }
 
   const handleSearchSubmit = (event) => {
@@ -122,9 +125,17 @@ export default function HomeScan({
             type="file"
             accept="image/*"
             capture="environment"
-            onChange={handleFileChange}
+            onChange={(e) => handleFileSelected(e, onScanFile)}
             className="hidden"
             aria-label={t.scanBtn}
+          />
+          <input
+            ref={rxFileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => handleFileSelected(e, onScanPrescriptionFile)}
+            className="hidden"
+            aria-label={t.uploadRxBtn}
           />
 
           {/* Massive Central Camera Scan Button */}
@@ -153,6 +164,36 @@ export default function HomeScan({
               </span>
               <span className="font-body text-body-md text-on-surface-variant">
                 {isLoading && loadingMode === 'scan' ? t.scanningHint : t.scanHint}
+              </span>
+            </div>
+          </button>
+
+          {/* Separate Upload Prescription Button */}
+          <button
+            id="upload-prescription-btn"
+            type="button"
+            disabled={isLoading}
+            onClick={() => {
+              setLocalError('')
+              onClearError?.()
+              setRxConsentOpen(true)
+            }}
+            className="w-full min-h-14 px-5 py-3.5 rounded-lg bg-primary-container text-on-primary-container border-2 border-primary flex items-center justify-center gap-3 transition-transform duration-state-change ease-state-change active:scale-[0.98] disabled:opacity-75 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-container"
+          >
+            <span
+              className={`material-symbols-outlined text-2xl shrink-0 ${
+                isLoading && loadingMode === 'prescription' ? 'animate-pulse' : ''
+              }`}
+              aria-hidden="true"
+            >
+              {isLoading && loadingMode === 'prescription' ? 'hourglass_top' : 'prescriptions'}
+            </span>
+            <div className="flex flex-col items-start text-left">
+              <span className="font-label text-label-lg leading-tight">
+                {isLoading && loadingMode === 'prescription' ? t.scanningRxBtn : t.uploadRxBtn}
+              </span>
+              <span className="font-body text-label-sm text-on-primary-container/80">
+                {isLoading && loadingMode === 'prescription' ? t.scanningRxHint : t.uploadRxHint}
               </span>
             </div>
           </button>
@@ -241,6 +282,49 @@ export default function HomeScan({
           <span className="font-body text-body-md">{t.privacyFooter}</span>
         </div>
       </footer>
+
+      {rxConsentOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rx-consent-title"
+          className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-gutter-md"
+        >
+          <div className="w-full max-w-md rounded-xl bg-surface border-2 border-primary p-5 flex flex-col gap-4 shadow-lg">
+            <div className="flex items-start gap-3">
+              <span className="material-symbols-outlined text-amber text-2xl shrink-0" aria-hidden="true">
+                privacy_tip
+              </span>
+              <div className="flex flex-col gap-1.5">
+                <h2 id="rx-consent-title" className="font-headline text-title-lg text-on-surface">
+                  {t.rxConsentTitle}
+                </h2>
+                <p className="font-body text-body-md text-on-surface-variant">{t.rxConsentBody}</p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setRxConsentOpen(false)}
+                className="min-h-12 px-4 py-2.5 rounded-lg bg-surface-container-low text-on-surface border border-outline-variant font-label text-label-md"
+              >
+                {t.rxConsentCancel}
+              </button>
+              <button
+                type="button"
+                id="rx-consent-confirm-btn"
+                onClick={() => {
+                  setRxConsentOpen(false)
+                  rxFileInputRef.current?.click()
+                }}
+                className="min-h-12 px-4 py-2.5 rounded-lg bg-primary text-on-primary font-label text-label-md"
+              >
+                {t.rxConsentConfirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

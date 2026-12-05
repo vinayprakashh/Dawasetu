@@ -52,13 +52,21 @@ export function searchMedicines(query) {
   return requestJson(`/search?${params.toString()}`)
 }
 
-export function scanMedicinePhoto(file) {
+function postPhoto(path, file) {
   const formData = new FormData()
   formData.append('photo', file)
-  return requestJson('/scan', {
+  return requestJson(path, {
     method: 'POST',
     body: formData,
   })
+}
+
+export function scanMedicinePhoto(file) {
+  return postPhoto('/scan', file)
+}
+
+export function scanPrescriptionPhoto(file) {
+  return postPhoto('/scan-prescription', file)
 }
 
 export function getMedicineResult(brandId, { tabletsPerMonth = 30, lang = 'kn' } = {}) {

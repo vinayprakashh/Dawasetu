@@ -161,30 +161,30 @@ export default function MedicineGuide({
       <main className="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
         {/* 1. Audio Player Card (Top) */}
         <section aria-label="Voice guide player" className="flex flex-col gap-2">
-          <div className="rounded-xl bg-primary text-on-primary p-4 flex items-center justify-between gap-3">
+          <div className="rounded-lg bg-ink text-on-ink border-2 border-b-4 border-ink p-4 flex items-center justify-between gap-3">
             <button
               id="audio-play-btn"
               type="button"
               onClick={handleTogglePlay}
               aria-label={playing ? t.listenPause : t.listenLabel}
-              className="w-14 h-14 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-on-primary"
+              className="w-14 h-14 rounded-full bg-lime text-on-lime flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-lime"
             >
               <span id="play-icon" className="material-symbols-outlined text-3xl" aria-hidden="true">
                 {playing ? 'pause' : 'play_arrow'}
               </span>
             </button>
             <div className="flex-1 flex flex-col gap-1 min-w-0">
-              <span className="font-title text-title-md text-on-primary">
+              <span className="font-title text-title-md text-on-ink">
                 {playing ? t.listenPause : t.listenLabel}
               </span>
-              <span className="font-body text-label-sm text-primary-container">
+              <span className="font-body text-label-sm text-lime">
                 {result.audio_url ? t.audioReadyHint : t.audioFallbackHint}
               </span>
               <div className="flex items-center gap-1 h-4 pt-0.5" aria-hidden="true">
                 {[2, 4, 3, 5, 3, 4, 2, 4, 3].map((h, i) => (
                   <span
                     key={i}
-                    className={`w-1 rounded-full bg-primary-container ${
+                    className={`w-1 rounded-full bg-lime ${
                       playing ? 'animate-pulse' : ''
                     }`}
                     style={{ height: `${h * 3}px` }}
@@ -193,14 +193,14 @@ export default function MedicineGuide({
               </div>
             </div>
             <span
-              className="material-symbols-outlined text-3xl text-primary-container shrink-0"
+              className="material-symbols-outlined text-3xl text-lime shrink-0"
               aria-hidden="true"
             >
               graphic_eq
             </span>
           </div>
 
-          <div className="rounded-lg bg-primary-soft border border-outline-variant p-3 text-on-primary-container font-body text-body-md">
+          <div className="rounded-lg bg-surface-container border-2 border-ink p-3 text-ink font-body text-body-md">
             {localizedSummary}
           </div>
           {Array.isArray(result.conditions) && result.conditions.length > 0 ? (
@@ -211,7 +211,7 @@ export default function MedicineGuide({
               {result.conditions.map((cond) => (
                 <span
                   key={cond}
-                  className="px-2.5 py-0.5 rounded-full bg-emerald-soft text-on-emerald-container font-label text-label-sm"
+                  className="px-2.5 py-0.5 rounded-full bg-lime text-on-lime border border-ink font-label text-label-sm"
                 >
                   {cond}
                 </span>
@@ -226,11 +226,11 @@ export default function MedicineGuide({
           data-component-id="card-elevated"
           data-component-type="card"
           data-component-variant="elevated"
-          className="bg-surface text-on-surface border-2 border-emerald rounded-lg p-4 flex flex-col gap-4"
+          className="bg-surface text-ink border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-4"
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="font-title text-title-lg text-on-surface">{t.priceTitle}</h2>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-on-primary-container font-label text-label-sm">
+            <h2 className="px-2 py-0.5 rounded-sm bg-lime text-on-lime font-title text-title-lg">{t.priceTitle}</h2>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-ink border border-ink font-label text-label-sm">
               <span className="material-symbols-outlined text-sm" aria-hidden="true">
                 verified
               </span>
@@ -243,29 +243,29 @@ export default function MedicineGuide({
           </p>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-md bg-background border border-outline-variant p-3 flex flex-col gap-1">
+            <div className="rounded-md bg-surface-container border-2 border-ink p-3 flex flex-col gap-1">
               <span className="font-label text-label-sm text-on-surface-variant">
                 {t.brandedLabel}
               </span>
-              <span className="font-headline text-headline-lg-mobile text-on-surface line-through tabular-nums">
+              <span className="font-headline text-headline-lg-mobile text-ink line-through tabular-nums">
                 {formatRupees(result.brand_price_per_tablet)}
               </span>
-              <span className="font-label text-label-sm text-outline">{result.brand}</span>
+              <span className="font-label text-label-sm text-on-surface-variant">{result.brand}</span>
             </div>
-            <div className="rounded-md bg-emerald-soft border-2 border-emerald p-3 flex flex-col gap-1">
-              <span className="font-label text-label-sm text-on-emerald-container">
+            <div className="rounded-md bg-lime border-2 border-ink p-3 flex flex-col gap-1">
+              <span className="font-label text-label-sm text-ink">
                 {t.genericLabel}
               </span>
-              <span className="font-headline text-headline-lg-mobile text-emerald tabular-nums">
+              <span className="font-headline text-headline-lg-mobile text-ink tabular-nums">
                 {formatRupees(result.generic_price_per_tablet)}
               </span>
-              <span className="font-label text-label-sm text-on-emerald-container">
+              <span className="font-label text-label-sm text-ink">
                 {t.genericProviderTag}
               </span>
             </div>
           </div>
 
-          <div className="rounded-lg bg-emerald text-on-emerald px-4 py-3 flex items-center justify-center gap-2 text-center">
+          <div className="rounded-md bg-ink text-lime px-4 py-3 flex items-center justify-center gap-2 text-center">
             <span className="material-symbols-outlined text-2xl shrink-0" aria-hidden="true">
               savings
             </span>
@@ -279,14 +279,14 @@ export default function MedicineGuide({
         {/* 3. Verified Salt Details & Monthly Savings Calculator (No Dosage Advice) */}
         <section
           aria-label="Salt details and monthly savings calculator"
-          className="bg-surface text-on-surface border border-outline-variant rounded-lg p-4 flex flex-col gap-4"
+          className="bg-surface-container text-ink border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-4"
         >
-          <h2 className="font-title text-title-lg text-on-surface">{t.detailsTitle}</h2>
+          <h2 className="self-start px-2 py-0.5 rounded-sm bg-lime text-on-lime font-title text-title-lg">{t.detailsTitle}</h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-md bg-surface-container-low p-3 flex items-center gap-3">
+            <div className="rounded-md bg-surface border-2 border-ink p-3 flex items-center gap-3">
               <span
-                className="material-symbols-outlined text-primary text-3xl shrink-0"
+                className="material-symbols-outlined text-ink text-3xl shrink-0"
                 aria-hidden="true"
               >
                 science
@@ -295,14 +295,14 @@ export default function MedicineGuide({
                 <span className="font-label text-label-sm text-on-surface-variant">
                   {t.activeSaltLabel}
                 </span>
-                <span className="font-label text-label-lg text-on-primary-container break-words">
+                <span className="font-label text-label-lg text-ink break-words">
                   {result.salt}
                 </span>
               </div>
             </div>
-            <div className="rounded-md bg-surface-container-low p-3 flex items-center gap-3">
+            <div className="rounded-md bg-surface border-2 border-ink p-3 flex items-center gap-3">
               <span
-                className="material-symbols-outlined text-primary text-3xl shrink-0"
+                className="material-symbols-outlined text-ink text-3xl shrink-0"
                 aria-hidden="true"
               >
                 medication

@@ -66,7 +66,7 @@ export default function HomeScan({
       data-component-id="badge-success"
       data-component-type="badge"
       data-component-variant="success"
-      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-emerald-container text-on-emerald-container font-label text-label-md tabular-nums shrink-0 transition-transform duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-lime text-on-lime border-2 border-ink font-label text-label-md tabular-nums shrink-0 transition-transform duration-state-change active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
     >
       <span className="material-symbols-outlined text-lg" aria-hidden="true">
         savings
@@ -89,8 +89,14 @@ export default function HomeScan({
       />
 
       <main className="flex-1 px-gutter-md py-gutter-md flex flex-col justify-start gap-gutter-md">
-        <div className="text-center flex flex-col gap-gutter-sm">
-          <h1 className="font-display text-display-lg-mobile text-on-background text-balance">
+        <div className="flex flex-col gap-gutter-sm">
+          <span className="self-start px-2.5 py-1 rounded-sm bg-lime text-on-lime border border-ink font-label text-label-sm inline-flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-base" aria-hidden="true">
+              health_and_safety
+            </span>
+            <span>{lang === 'kn' ? 'ಧ್ವನಿ ಮತ್ತು ಜೆನೆರಿಕ್ ಮಾರ್ಗದರ್ಶಿ' : 'Voice & Generic Guide'}</span>
+          </span>
+          <h1 className="font-display text-display-lg-mobile text-ink text-balance">
             {t.heroTitle}
           </h1>
           <p className="font-body text-body-lg text-on-surface-variant text-pretty">
@@ -129,9 +135,9 @@ export default function HomeScan({
             data-component-id="card-interactive"
             data-component-type="card"
             data-component-variant="interactive"
-            className="w-full min-h-44 rounded-xl bg-primary text-on-primary p-gutter-lg flex flex-col items-center justify-center text-center gap-4 border-2 border-primary transition-transform duration-state-change ease-state-change active:scale-[0.98] disabled:opacity-75 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-container"
+            className="w-full min-h-44 rounded-xl bg-lime text-on-lime border-2 border-b-4 border-ink p-gutter-lg flex flex-col items-center justify-center text-center gap-4 transition-transform duration-state-change ease-state-change active:translate-y-0.5 disabled:opacity-75 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ink"
           >
-            <span className="w-20 h-20 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center">
+            <span className="w-20 h-20 rounded-full bg-ink text-lime flex items-center justify-center">
               <span
                 className={`material-symbols-outlined text-5xl ${
                   isLoading && loadingMode === 'scan' ? 'animate-pulse' : ''
@@ -142,10 +148,10 @@ export default function HomeScan({
               </span>
             </span>
             <div className="flex flex-col gap-1">
-              <span className="font-headline text-headline-lg-mobile text-on-primary">
+              <span className="font-headline text-headline-lg-mobile text-ink">
                 {isLoading && loadingMode === 'scan' ? t.scanningBtn : t.scanBtn}
               </span>
-              <span className="font-body text-body-md text-primary-container">
+              <span className="font-body text-body-md text-on-surface-variant">
                 {isLoading && loadingMode === 'scan' ? t.scanningHint : t.scanHint}
               </span>
             </div>
@@ -163,7 +169,7 @@ export default function HomeScan({
             data-component-id="button-secondary"
             data-component-type="button"
             data-component-variant="secondary"
-            className="w-full min-h-14 px-5 py-4 rounded-lg bg-surface text-primary border-2 border-primary font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change ease-state-change active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-container"
+            className="w-full min-h-14 px-5 py-4 rounded-md bg-surface text-ink border-2 border-b-4 border-ink font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change ease-state-change active:translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-lime"
           >
             <span className="material-symbols-outlined text-2xl" aria-hidden="true">
               keyboard
@@ -176,9 +182,9 @@ export default function HomeScan({
             <form
               id="manual-search-box"
               onSubmit={handleSearchSubmit}
-              className="bg-surface border-2 border-outline-variant rounded-lg p-4 flex flex-col gap-3"
+              className="bg-surface-container border-2 border-ink rounded-lg p-4 flex flex-col gap-3"
             >
-              <label htmlFor="med-input" className="font-label text-label-md text-on-surface">
+              <label htmlFor="med-input" className="font-label text-label-md text-ink">
                 {t.typePrompt}
               </label>
               <div className="flex gap-2">
@@ -192,12 +198,12 @@ export default function HomeScan({
                     if (localError) setLocalError('')
                   }}
                   placeholder={t.typePlaceholder}
-                  className="flex-1 min-h-14 px-4 rounded-md border border-outline bg-background text-on-background font-body text-body-md focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                  className="flex-1 min-h-14 px-4 rounded-md border-2 border-ink bg-surface text-ink font-body text-body-md focus:border-ink focus:outline-none focus:ring-2 focus:ring-lime"
                 />
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="min-h-14 px-5 rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center disabled:opacity-70"
+                  className="min-h-14 px-5 rounded-md bg-ink text-lime font-label text-label-lg inline-flex items-center justify-center disabled:opacity-70"
                 >
                   <span>{isLoading && loadingMode === 'search' ? t.searchingBtn : t.searchGo}</span>
                 </button>
@@ -209,9 +215,9 @@ export default function HomeScan({
           <button
             type="button"
             onClick={onOpenKendras}
-            className="w-full min-h-12 px-4 py-3 rounded-lg bg-surface-container-low text-on-primary-container border border-outline-variant font-label text-label-md flex items-center justify-center gap-2 transition-transform duration-state-change active:scale-[0.98]"
+            className="w-full min-h-12 px-4 py-3 rounded-md bg-surface text-ink border-2 border-b-4 border-ink font-label text-label-md flex items-center justify-center gap-2 transition-transform duration-state-change active:translate-y-0.5"
           >
-            <span className="material-symbols-outlined text-xl text-primary" aria-hidden="true">
+            <span className="material-symbols-outlined text-xl text-ink" aria-hidden="true">
               storefront
             </span>
             <span>{t.findKendra}</span>
@@ -225,10 +231,12 @@ export default function HomeScan({
           data-component-id="alert-info"
           data-component-type="alert"
           data-component-variant="info"
-          className="w-full rounded-lg bg-surface-container-low text-on-primary-container border border-outline-variant p-4 flex items-center gap-3"
+          className="w-full rounded-lg bg-surface-container text-ink border-2 border-ink p-4 flex items-center gap-3"
         >
-          <span className="material-symbols-outlined text-primary text-2xl shrink-0" aria-hidden="true">
-            shield
+          <span className="w-10 h-10 rounded-full bg-ink text-lime flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-xl" aria-hidden="true">
+              shield
+            </span>
           </span>
           <span className="font-body text-body-md">{t.privacyFooter}</span>
         </div>

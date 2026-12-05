@@ -16,13 +16,3 @@
   direction: ltr;
   vertical-align: middle;
 }
-
-/* Positivus crisp offset card shadow */
-[data-component-type="card"] {
-  box-shadow: 0 5px 0 #191A23;
-}
-
-[data-component-id="badge-success"] {
-  border: 1.5px solid #191A23;
-  box-shadow: 0 2px 0 #191A23;
-}

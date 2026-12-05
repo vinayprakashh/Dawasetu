@@ -53,7 +53,7 @@ export default function ConfirmMedicine({
   }
 
   const safetyBadge = (
-    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container-low text-on-primary-container font-label text-label-sm shrink-0">
+    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-lime text-on-lime border border-ink font-label text-label-sm shrink-0">
       <span className="material-symbols-outlined text-base" aria-hidden="true">
         verified_user
       </span>
@@ -91,8 +91,8 @@ export default function ConfirmMedicine({
             type="button"
             onClick={handleSpeakAll}
             aria-label={t.speakAllAria}
-            className={`w-14 h-14 rounded-full bg-primary-container text-on-primary-container inline-flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 ${
-              speakingKey === 'all' ? 'ring-4 ring-primary' : ''
+            className={`w-14 h-14 rounded-full bg-lime text-on-lime border-2 border-ink inline-flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 ${
+              speakingKey === 'all' ? 'ring-4 ring-ink' : ''
             }`}
           >
             <span className="material-symbols-outlined text-3xl" aria-hidden="true">
@@ -116,43 +116,73 @@ export default function ConfirmMedicine({
         <section aria-label="Medicine candidates" className="flex flex-col gap-gutter-md">
           {candidates.slice(0, 3).map((candidate, index) => {
             const isSelecting = selectingId === candidate.id
+            const cardThemes = [
+              {
+                card: 'bg-surface-container text-ink',
+                icon: 'bg-lime text-on-lime border-2 border-ink',
+                subtext: 'text-on-surface-variant',
+                strengthPill: 'bg-surface text-ink border border-ink',
+                formPill: 'bg-lime text-on-lime border border-ink',
+                speakBtn: 'bg-surface text-ink border-2 border-ink',
+                selectBtn: 'bg-ink text-lime',
+              },
+              {
+                card: 'bg-lime text-on-lime',
+                icon: 'bg-ink text-lime',
+                subtext: 'text-ink',
+                strengthPill: 'bg-surface text-ink border border-ink',
+                formPill: 'bg-surface text-ink border border-ink',
+                speakBtn: 'bg-surface text-ink border-2 border-ink',
+                selectBtn: 'bg-ink text-on-ink',
+              },
+              {
+                card: 'bg-surface text-ink',
+                icon: 'bg-surface-container text-ink border-2 border-ink',
+                subtext: 'text-on-surface-variant',
+                strengthPill: 'bg-surface-container text-ink border border-ink',
+                formPill: 'bg-lime text-on-lime border border-ink',
+                speakBtn: 'bg-lime text-on-lime border-2 border-ink',
+                selectBtn: 'bg-ink text-lime',
+              },
+            ]
+            const theme = cardThemes[index % cardThemes.length]
             return (
               <article
                 key={candidate.id}
                 data-component-id="card-action"
                 data-component-type="card"
                 data-component-variant="action"
-                className="bg-surface text-on-surface border-2 border-outline-variant rounded-lg p-4 flex flex-col gap-4"
+                className={`${theme.card} border-2 border-b-4 border-ink rounded-lg p-4 flex flex-col gap-4`}
               >
                 <header className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-14 h-14 rounded-lg bg-primary-soft text-primary border border-outline-variant flex items-center justify-center shrink-0">
+                    <div className={`w-14 h-14 rounded-md ${theme.icon} flex items-center justify-center shrink-0`}>
                       <span className="material-symbols-outlined text-3xl" aria-hidden="true">
                         {formIcon(candidate.form, index)}
                       </span>
                     </div>
                     <div className="flex flex-col gap-1 min-w-0">
-                      <h2 className="font-title text-title-lg text-on-surface">{candidate.brand}</h2>
-                      <p className="font-body text-body-md text-on-surface-variant break-words">
+                      <h2 className="font-title text-title-lg text-ink">{candidate.brand}</h2>
+                      <p className={`font-body text-body-md ${theme.subtext} break-words`}>
                         {t.saltPrefix}: {candidate.salt}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <span className="px-2.5 py-1 rounded-sm bg-surface-container-low text-on-primary-container font-mono text-mono-md tabular-nums">
+                        <span className={`px-2.5 py-1 rounded-sm ${theme.strengthPill} font-mono text-mono-md tabular-nums`}>
                           {candidate.strength}
                         </span>
-                        <span className="px-2.5 py-1 rounded-sm bg-surface-container text-on-surface font-label text-label-sm">
+                        <span className={`px-2.5 py-1 rounded-sm ${theme.formPill} font-label text-label-sm`}>
                           {candidate.form}
                         </span>
                       </div>
                       {Array.isArray(candidate.conditions) && candidate.conditions.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-                          <span className="font-label text-label-sm text-on-surface-variant">
+                          <span className={`font-label text-label-sm ${theme.subtext}`}>
                             {lang === 'kn' ? 'ಬಳಕೆ:' : 'For:'}
                           </span>
                           {candidate.conditions.map((cond) => (
                             <span
                               key={cond}
-                              className="px-2 py-0.5 rounded-full bg-emerald-soft text-on-emerald-container font-label text-label-sm"
+                              className="px-2 py-0.5 rounded-full bg-surface text-ink border border-ink font-label text-label-sm"
                             >
                               {cond}
                             </span>
@@ -165,8 +195,8 @@ export default function ConfirmMedicine({
                     type="button"
                     onClick={() => handleSpeakCandidate(candidate)}
                     aria-label={`Listen to ${candidate.brand}`}
-                    className={`speak-card-btn w-14 h-14 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 ${
-                      speakingKey === candidate.id ? 'ring-4 ring-primary' : ''
+                    className={`speak-card-btn w-14 h-14 rounded-full ${theme.speakBtn} flex items-center justify-center shrink-0 transition-transform duration-state-change active:scale-95 ${
+                      speakingKey === candidate.id ? 'ring-4 ring-ink' : ''
                     }`}
                   >
                     <span className="material-symbols-outlined text-2xl" aria-hidden="true">
@@ -182,7 +212,7 @@ export default function ConfirmMedicine({
                       stopSpeaking()
                       onSelectCandidate(candidate)
                     }}
-                    className="w-full min-h-14 px-5 py-3 rounded-lg bg-primary text-on-primary font-label text-label-lg flex items-center justify-center gap-2 transition-transform duration-state-change active:scale-[0.98] disabled:opacity-70"
+                    className={`w-full min-h-14 px-5 py-3 rounded-md ${theme.selectBtn} font-label text-label-lg flex items-center justify-center gap-2 transition-transform duration-state-change active:translate-y-0.5 disabled:opacity-70`}
                   >
                     <span className="material-symbols-outlined text-2xl" aria-hidden="true">
                       {isSelecting ? 'hourglass_top' : 'check_circle'}
@@ -202,7 +232,7 @@ export default function ConfirmMedicine({
               stopSpeaking()
               onNotFound()
             }}
-            className="w-full min-h-14 px-5 py-4 rounded-lg bg-amber-container text-on-amber-container border-2 border-amber font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change active:scale-[0.98]"
+            className="w-full min-h-14 px-5 py-4 rounded-md bg-amber-container text-on-amber-container border-2 border-b-4 border-ink font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change active:translate-y-0.5"
           >
             <span className="material-symbols-outlined text-2xl" aria-hidden="true">
               help

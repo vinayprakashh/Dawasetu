@@ -23,6 +23,7 @@ class Settings:
     brands_path: Path
     generics_path: Path
     kendras_path: Path
+    verified_brands_path: Path
 
 
 def _parse_csv_env(name: str) -> tuple[str, ...]:
@@ -68,4 +69,5 @@ def get_settings() -> Settings:
         brands_path=BACKEND_DIR / "brands.csv",
         generics_path=BACKEND_DIR / "generics.csv",
         kendras_path=BACKEND_DIR / "kendras.csv",
+        verified_brands_path=BACKEND_DIR / "verified_brands.csv",
     )

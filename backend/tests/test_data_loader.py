@@ -6,10 +6,12 @@ from data_loader import (
     BRANDS_HEADERS,
     GENERICS_HEADERS,
     KENDRAS_HEADERS,
+    VERIFIED_BRANDS_HEADERS,
     DataValidationError,
     load_brands,
     load_generics,
     load_kendras,
+    load_verified_brand_ids,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -122,3 +124,24 @@ def test_missing_file_raises_validation_error(tmp_path: Path) -> None:
         load_brands(tmp_path / "does_not_exist.csv")
     with pytest.raises(DataValidationError):
         load_generics(tmp_path / "does_not_exist.csv")
+    with pytest.raises(DataValidationError):
+        load_verified_brand_ids(tmp_path / "does_not_exist.csv")
+
+
+def test_load_verified_brand_ids(tmp_path: Path) -> None:
+    # Default repo verified_brands.csv starts headers-only
+    assert load_verified_brand_ids(BACKEND_DIR / "verified_brands.csv") == frozenset()
+
+    valid_csv = tmp_path / "verified_brands.csv"
+    valid_csv.write_text("id\n1\n7\n1\n", encoding="utf-8")
+    assert load_verified_brand_ids(valid_csv) == frozenset({"1", "7"})
+
+    bad_csv = tmp_path / "bad_verified.csv"
+    bad_csv.write_text("brand_id\n1\n", encoding="utf-8")
+    with pytest.raises(DataValidationError):
+        load_verified_brand_ids(bad_csv)
+
+    empty_id_csv = tmp_path / "empty_id.csv"
+    empty_id_csv.write_text(",".join(VERIFIED_BRANDS_HEADERS) + "\n   \n", encoding="utf-8")
+    with pytest.raises(DataValidationError):
+        load_verified_brand_ids(empty_id_csv)

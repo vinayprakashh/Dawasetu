@@ -50,37 +50,52 @@ export default function SavingsModal({
         ) : (
           <>
             <div className="flex flex-col gap-3">
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-lg bg-background border border-outline-variant p-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <span className="font-title text-title-md text-on-surface truncate">
-                      {item.brand}
-                    </span>
-                    <span className="font-body text-label-md text-on-surface-variant">
-                      {item.salt} {item.strength} • {item.tablets_per_month} {t.tabletsUnit}/
-                      {t.perMonthSuffix}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-headline text-title-md text-emerald tabular-nums">
-                      {formatRupees(item.monthly_saving)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveItem(item.id)}
-                      aria-label={`${t.removeLabel} ${item.brand}`}
-                      className="w-10 h-10 rounded-md bg-error-container text-on-error-container flex items-center justify-center"
-                    >
-                      <span className="material-symbols-outlined text-xl" aria-hidden="true">
-                        delete
+              {items.map((item) => {
+                const isUnverified = item.status === 'unverified'
+                return (
+                  <div
+                    key={item.id}
+                    className={`rounded-lg border p-3 flex items-center justify-between gap-3 ${
+                      isUnverified
+                        ? 'bg-amber-container border-amber text-on-amber-container'
+                        : 'bg-background border-outline-variant'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="font-title text-title-md text-on-surface truncate">
+                        {item.brand || `#${item.id}`}
                       </span>
-                    </button>
+                      {isUnverified ? (
+                        <span className="font-body text-label-md text-on-amber-container">
+                          {item.message || t.unverifiedMessage}
+                        </span>
+                      ) : (
+                        <span className="font-body text-label-md text-on-surface-variant">
+                          {item.salt} {item.strength} • {item.tablets_per_month} {t.tabletsUnit}/
+                          {t.perMonthSuffix}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!isUnverified ? (
+                        <span className="font-headline text-title-md text-emerald tabular-nums">
+                          {formatRupees(item.monthly_saving)}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveItem(item.id)}
+                        aria-label={`${t.removeLabel} ${item.brand || item.id}`}
+                        className="w-10 h-10 rounded-md bg-error-container text-on-error-container flex items-center justify-center"
+                      >
+                        <span className="material-symbols-outlined text-xl" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             <div className="rounded-lg bg-emerald text-on-emerald px-4 py-3 flex items-center justify-between gap-2">

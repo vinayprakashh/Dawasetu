@@ -9,10 +9,12 @@ from pathlib import Path
 BRANDS_HEADERS = ["id", "brand", "salt", "strength", "form", "pack_size", "mrp"]
 GENERICS_HEADERS = ["salt", "strength", "form", "pack_size", "price"]
 KENDRAS_HEADERS = ["id", "name", "area", "city", "address", "pincode"]
+VERIFIED_BRANDS_HEADERS = ["id"]
 
 DEFAULT_BRANDS_PATH = Path(__file__).resolve().parent / "brands.csv"
 DEFAULT_GENERICS_PATH = Path(__file__).resolve().parent / "generics.csv"
 DEFAULT_KENDRAS_PATH = Path(__file__).resolve().parent / "kendras.csv"
+DEFAULT_VERIFIED_BRANDS_PATH = Path(__file__).resolve().parent / "verified_brands.csv"
 
 
 class DataValidationError(ValueError):
@@ -205,3 +207,26 @@ def load_kendras(path: Path = DEFAULT_KENDRAS_PATH) -> list[KendraRecord]:
             )
         )
     return records
+
+
+@lru_cache(maxsize=8)
+def _load_verified_brand_ids_cached(
+    resolved_path: Path, mtime_ns: int, size: int
+) -> frozenset[str]:
+    file_name = resolved_path.name
+    verified: set[str] = set()
+    for row_num, row in _read_csv_rows(resolved_path, VERIFIED_BRANDS_HEADERS):
+        verified.add(_require_non_empty(row["id"], "id", file_name, row_num))
+    return frozenset(verified)
+
+
+def load_verified_brand_ids(
+    path: Path = DEFAULT_VERIFIED_BRANDS_PATH,
+) -> frozenset[str]:
+    """Load strictly verified brand IDs from verified_brands.csv."""
+    if not path.exists():
+        raise DataValidationError(f"CSV file not found: {path}")
+    if not path.is_file():
+        raise DataValidationError(f"CSV path is not a file: {path}")
+    stat = path.stat()
+    return _load_verified_brand_ids_cached(path.resolve(), stat.st_mtime_ns, stat.st_size)

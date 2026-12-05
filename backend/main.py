@@ -19,7 +19,7 @@ from catalog_index import (
     search_brands_indexed,
 )
 from config import Settings, get_settings
-from data_loader import load_generics, load_kendras
+from data_loader import load_generics, load_kendras, load_verified_brand_ids
 from matcher import (
     build_result,
     candidate_to_dict,
@@ -38,6 +38,7 @@ async def lifespan(_app: FastAPI):
         ensure_brand_index(settings.brands_path)
         load_generics(settings.generics_path)
         load_kendras(settings.kendras_path)
+        load_verified_brand_ids(settings.verified_brands_path)
     except Exception:
         # Keep app importable even in isolated test contexts with custom CSV paths.
         pass
@@ -187,6 +188,7 @@ def result(
     settings = _active_settings()
     brands = get_brand_by_id(brand_id, settings.brands_path)
     generics = load_generics(settings.generics_path)
+    verified_ids = load_verified_brand_ids(settings.verified_brands_path)
     return build_result(
         brand_id=brand_id,
         tablets_per_month=tablets_per_month,
@@ -194,6 +196,7 @@ def result(
         generics=generics,
         audio_dir=settings.audio_dir,
         lang=lang,
+        verified_ids=verified_ids,
     )
 
 
@@ -203,6 +206,7 @@ def savings_total(payload: SavingsTotalRequest) -> dict[str, Any]:
     settings = _active_settings()
     brands = get_brands_by_ids([item.id for item in payload.items], settings.brands_path)
     generics = load_generics(settings.generics_path)
+    verified_ids = load_verified_brand_ids(settings.verified_brands_path)
     items = [(item.id, item.tablets_per_month) for item in payload.items]
     return compute_monthly_savings_total(
         items=items,
@@ -210,6 +214,7 @@ def savings_total(payload: SavingsTotalRequest) -> dict[str, Any]:
         generics=generics,
         audio_dir=settings.audio_dir,
         lang=payload.lang,
+        verified_ids=verified_ids,
     )
 
 

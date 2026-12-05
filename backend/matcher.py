@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 from collections import defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 import re
 from datetime import date
@@ -12,6 +13,7 @@ from typing import Any
 from data_loader import BrandRecord, GenericRecord, KendraRecord
 
 WARNING_TEXT = "Ask a doctor or pharmacist before switching"
+UNVERIFIED_COMPOSITION_TEXT = "We could not verify the full composition. Ask a pharmacist."
 _WORD_RE = re.compile(r"[a-z]+")
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 
@@ -636,11 +638,36 @@ def resolve_audio_urls(brand_id: str, audio_dir: Path) -> dict[str, str | None]:
 def _not_found_result(brand: BrandRecord | None = None) -> dict[str, Any]:
     return {
         "status": "not_found",
+        "verified": True if brand is not None else False,
+        "message": None,
         "brand": brand.brand if brand else None,
         "salt": brand.salt if brand else None,
         "strength": brand.strength if brand else None,
         "form": brand.form if brand else None,
         "conditions": get_condition_keywords(brand.salt) if brand else [],
+        "brand_price_per_tablet": None,
+        "generic_price_per_tablet": None,
+        "saving_per_tablet": None,
+        "monthly_saving": None,
+        "audio_url": None,
+        "audio_urls": {"kn": None, "hi": None},
+        "display_text": None,
+        "share_text": None,
+        "warning": WARNING_TEXT,
+    }
+
+
+def _unverified_result(brand: BrandRecord) -> dict[str, Any]:
+    """Return a safe response without any generic or savings for unverified brand IDs."""
+    return {
+        "status": "unverified",
+        "verified": False,
+        "message": UNVERIFIED_COMPOSITION_TEXT,
+        "brand": brand.brand,
+        "salt": brand.salt,
+        "strength": brand.strength,
+        "form": brand.form,
+        "conditions": [],
         "brand_price_per_tablet": None,
         "generic_price_per_tablet": None,
         "saving_per_tablet": None,
@@ -660,8 +687,9 @@ def build_result(
     generics: list[GenericRecord],
     audio_dir: Path,
     lang: str = "kn",
+    verified_ids: AbstractSet[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Calculate exact per-tablet and monthly savings for a confirmed brand ID."""
+    """Calculate exact per-tablet and monthly savings only for verified brand IDs."""
     index = _get_brand_index(brands)
     if index is not None:
         brand = index.id_map.get(brand_id)
@@ -669,6 +697,9 @@ def build_result(
         brand = next((item for item in brands if item.id == brand_id), None)
     if brand is None:
         return _not_found_result(None)
+
+    if brand.id not in verified_ids:
+        return _unverified_result(brand)
 
     generic = match_generic(brand, generics)
     if generic is None:
@@ -730,6 +761,8 @@ def build_result(
 
     return {
         "status": "ok",
+        "verified": True,
+        "message": None,
         "brand": brand.brand,
         "salt": brand.salt,
         "strength": brand.strength,
@@ -753,8 +786,9 @@ def compute_monthly_savings_total(
     generics: list[GenericRecord],
     audio_dir: Path,
     lang: str = "kn",
+    verified_ids: AbstractSet[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Compute itemized and combined monthly savings across confirmed medicines."""
+    """Compute itemized and combined monthly savings across verified medicines."""
     results: list[dict[str, Any]] = []
     total = Decimal("0.00")
     matched_count = 0
@@ -767,6 +801,7 @@ def compute_monthly_savings_total(
             generics=generics,
             audio_dir=audio_dir,
             lang=lang,
+            verified_ids=verified_ids,
         )
         item_entry = {"id": brand_id, "tablets_per_month": tablets_per_month, **item_result}
         results.append(item_entry)

@@ -7,6 +7,8 @@ export default function NotFound({
   onLangChange,
   t,
   reason = 'not_found',
+  unverifiedBrand = null,
+  unverifiedMessage = '',
   errorDetail = '',
   onScanAgain,
   onTypeManually,
@@ -18,16 +20,25 @@ export default function NotFound({
     return () => stopSpeaking()
   }, [])
 
+  const isUnverified = reason === 'unverified'
+  const displayTitle = isUnverified ? t.unverifiedTitle : t.notFoundTitle
+  const displaySubtitle = isUnverified
+    ? lang === 'kn'
+      ? t.unverifiedMessage
+      : unverifiedMessage || t.unverifiedMessage
+    : reason === 'no_exact_generic'
+      ? t.noExactGenericNote
+      : errorDetail || t.notFoundSub
+
   const handleListen = () => {
     if (speaking) {
       stopSpeaking()
       setSpeaking(false)
       return
     }
-    const text =
-      lang === 'kn'
-        ? `${t.notFoundTitle} ${t.tipLight}. ${t.tipType}. ${t.tipPharmacist}.`
-        : `${t.notFoundTitle} ${t.tipLight}. ${t.tipType}. ${t.tipPharmacist}.`
+    const text = isUnverified
+      ? `${unverifiedBrand?.brand ? `${unverifiedBrand.brand}. ` : ''}${displaySubtitle}`
+      : `${t.notFoundTitle} ${t.tipLight}. ${t.tipType}. ${t.tipPharmacist}.`
     setSpeaking(true)
     const started = speakText(text, lang, () => setSpeaking(false))
     if (!started) setSpeaking(false)
@@ -74,10 +85,13 @@ export default function NotFound({
 
         <div className="text-center flex flex-col gap-2">
           <h1 className="font-headline text-headline-lg-mobile text-on-background text-balance">
-            {t.notFoundTitle}
+            {displayTitle}
           </h1>
+          {isUnverified && unverifiedBrand?.brand ? (
+            <p className="font-title text-title-md text-on-surface">{unverifiedBrand.brand}</p>
+          ) : null}
           <p className="font-body text-body-md text-on-surface-variant text-pretty">
-            {reason === 'no_exact_generic' ? t.noExactGenericNote : errorDetail || t.notFoundSub}
+            {displaySubtitle}
           </p>
         </div>
 
@@ -85,23 +99,27 @@ export default function NotFound({
           aria-label="Helpful next steps"
           className="bg-surface border border-outline-variant rounded-lg p-4 flex flex-col gap-4"
         >
-          <div className="flex items-center gap-3">
-            <span className="w-11 h-11 rounded-md bg-amber-container text-on-amber-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
-                wb_sunny
-              </span>
-            </span>
-            <span className="font-body text-body-md text-on-surface">{t.tipLight}</span>
-          </div>
+          {!isUnverified ? (
+            <>
+              <div className="flex items-center gap-3">
+                <span className="w-11 h-11 rounded-md bg-amber-container text-on-amber-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                    wb_sunny
+                  </span>
+                </span>
+                <span className="font-body text-body-md text-on-surface">{t.tipLight}</span>
+              </div>
 
-          <div className="flex items-center gap-3">
-            <span className="w-11 h-11 rounded-md bg-primary-soft text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
-                keyboard
-              </span>
-            </span>
-            <span className="font-body text-body-md text-on-surface">{t.tipType}</span>
-          </div>
+              <div className="flex items-center gap-3">
+                <span className="w-11 h-11 rounded-md bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                    keyboard
+                  </span>
+                </span>
+                <span className="font-body text-body-md text-on-surface">{t.tipType}</span>
+              </div>
+            </>
+          ) : null}
 
           <div className="flex items-center gap-3">
             <span className="w-11 h-11 rounded-md bg-emerald-soft text-emerald flex items-center justify-center shrink-0">

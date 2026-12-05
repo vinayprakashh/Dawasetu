@@ -50,6 +50,7 @@ export default function App() {
   const [tabletsPerMonth, setTabletsPerMonth] = useState(30)
 
   const [notFoundReason, setNotFoundReason] = useState('not_found')
+  const [unverifiedMessage, setUnverifiedMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [loadingMode, setLoadingMode] = useState('')
@@ -112,8 +113,18 @@ export default function App() {
     let cancelled = false
     getMedicineResult(selectedCandidate.id, { tabletsPerMonth, lang })
       .then((data) => {
-        if (!cancelled && data.status === 'ok') {
+        if (cancelled) return
+        if (data.status === 'ok') {
           setResult(data)
+        } else if (data.status === 'unverified') {
+          setResult(null)
+          setNotFoundReason('unverified')
+          setUnverifiedMessage(data.message || '')
+          setScreen('not-found')
+        } else {
+          setResult(null)
+          setNotFoundReason('no_exact_generic')
+          setScreen('not-found')
         }
       })
       .catch(() => {})
@@ -197,11 +208,18 @@ export default function App() {
         tabletsPerMonth: defaultQty,
         lang,
       })
-      if (data.status === 'not_found') {
+      if (data.status === 'unverified') {
+        setResult(null)
+        setNotFoundReason('unverified')
+        setUnverifiedMessage(data.message || '')
+        setScreen('not-found')
+      } else if (data.status === 'not_found') {
         setResult(null)
         setNotFoundReason('no_exact_generic')
+        setUnverifiedMessage('')
         setScreen('not-found')
       } else {
+        setUnverifiedMessage('')
         setResult(data)
         setScreen('guide')
       }
@@ -317,6 +335,8 @@ export default function App() {
           onLangChange={handleLangChange}
           t={t}
           reason={notFoundReason}
+          unverifiedBrand={selectedCandidate}
+          unverifiedMessage={unverifiedMessage}
           errorDetail={errorMessage}
           onScanAgain={() => goHome(false)}
           onTypeManually={() => goHome(true)}

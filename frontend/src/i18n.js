@@ -77,6 +77,8 @@ export const TRANSLATIONS = {
     notFoundSub: 'Your safety comes first. Here is what you can try next:',
     noExactGenericNote:
       'This medicine was found, but no exact matching Jan Aushadhi salt, strength, and form exists in our PMBJP list. We never guess substitutes.',
+    unverifiedTitle: 'Composition Verification Needed',
+    unverifiedMessage: 'We could not verify the full composition. Ask a pharmacist.',
     tipLight: 'Retake the photo in brighter light',
     tipType: 'Try typing the medicine name manually',
     tipPharmacist: 'Show the strip directly to a pharmacist',
@@ -179,6 +181,9 @@ export const TRANSLATIONS = {
     notFoundSub: 'ನಿಮ್ಮ ಸುರಕ್ಷತೆಯೇ ಮುಖ್ಯ. ಮುಂದೆ ಇವುಗಳನ್ನು ಪ್ರಯತ್ನಿಸಿ:',
     noExactGenericNote:
       'ಈ ಔಷಧಿ ಕಂಡುಬಂದಿದೆ, ಆದರೆ ನಮ್ಮ PMBJP ಪಟ್ಟಿಯಲ್ಲಿ ನಿಖರವಾಗಿ ಅದೇ salt, ಪ್ರಮಾಣ ಮತ್ತು ರೂಪದ ಜೆನೆರಿಕ್ ಲಭ್ಯವಿಲ್ಲ. ನಾವು ಎಂದಿಗೂ ಊಹಿಸುವುದಿಲ್ಲ.',
+    unverifiedTitle: 'ಸಂಯೋಜನೆ ಪರಿಶೀಲನೆ ಅಗತ್ಯವಿದೆ',
+    unverifiedMessage:
+      'We could not verify the full composition. Ask a pharmacist. (ಪೂರ್ಣ ಔಷಧಿ ಸಂಯೋಜನೆಯನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಔಷಧಿಕಾರರನ್ನು ಕೇಳಿ.)',
     tipLight: 'ಹೆಚ್ಚು ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ',
     tipType: 'ಔಷಧಿಯ ಹೆಸರನ್ನು ಕೈಯಿಂದ ಟೈಪ್ ಮಾಡಿ',
     tipPharmacist: 'ಪಟ್ಟಿಯನ್ನು ನೇರವಾಗಿ ಔಷಧಿಕಾರರಿಗೆ ತೋರಿಸಿ',

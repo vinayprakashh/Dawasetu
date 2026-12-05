@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  API_CONFIG_ERROR,
   calculateMonthlySavingsTotal,
   getMedicineResult,
   scanMedicinePhoto,
@@ -56,6 +57,7 @@ export default function App() {
   const [notFoundReason, setNotFoundReason] = useState('not_found')
   const [unverifiedMessage, setUnverifiedMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  const visibleErrorMessage = API_CONFIG_ERROR || errorMessage
   const [isLoading, setIsLoading] = useState(false)
   const [loadingMode, setLoadingMode] = useState('')
   const [selectingId, setSelectingId] = useState(null)
@@ -319,7 +321,7 @@ export default function App() {
           onOpenKendras={() => openKendrasFrom('home')}
           isLoading={isLoading}
           loadingMode={loadingMode}
-          errorMessage={errorMessage}
+          errorMessage={visibleErrorMessage}
           onClearError={() => setErrorMessage('')}
           initialManualOpen={openManualOnHome}
         />
@@ -334,7 +336,7 @@ export default function App() {
           onChangeMedicines={setPrescriptionMedicines}
           onConfirmMedicineSearch={(q) => handleSearchQuery(q, 'prescription')}
           isLoading={isLoading}
-          errorMessage={errorMessage}
+          errorMessage={visibleErrorMessage}
           onBack={() => goHome(false)}
           onHome={() => goHome(false)}
         />
@@ -355,7 +357,7 @@ export default function App() {
             confirmBackScreen === 'prescription' ? setScreen('prescription') : goHome(false)
           }
           selectingId={selectingId}
-          errorMessage={errorMessage}
+          errorMessage={visibleErrorMessage}
         />
       ) : null}
 

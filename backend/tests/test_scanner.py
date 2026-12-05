@@ -328,3 +328,42 @@ def test_scan_prescription_rejects_empty_wrong_type_oversized_timeout_and_missin
         ).status_code
         == 504
     )
+
+
+def test_scanner_logs_provider_status_and_error_without_keys_or_images(monkeypatch, caplog) -> None:
+    client = TestClient(app_main.app)
+    img_bytes = _make_png_bytes()
+    secret_key = "SUPER_SECRET_GEMINI_KEY_VALUE"
+    keyed_settings = replace(get_settings(), gemini_api_key=secret_key)
+    monkeypatch.setattr(app_main, "_active_settings", lambda: keyed_settings)
+
+    class ErrorAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            return None
+
+        async def post(self, url, json=None, headers=None, **kwargs):
+            return httpx.Response(
+                status_code=429,
+                json={"error": {"message": "Quota exceeded for vision model"}},
+                request=httpx.Request("POST", url),
+            )
+
+    monkeypatch.setattr(scanner.httpx, "AsyncClient", ErrorAsyncClient)
+    with caplog.at_level("WARNING", logger="scanner"):
+        resp = client.post(
+            "/scan",
+            files={"photo": ("strip.png", img_bytes, "image/png")},
+        )
+
+    assert resp.status_code == 502
+    assert "429" in caplog.text
+    assert "Quota exceeded for vision model" in caplog.text
+    assert secret_key not in caplog.text
+    assert "data:image" not in caplog.text
+    assert "iVBORw0KGgo" not in caplog.text

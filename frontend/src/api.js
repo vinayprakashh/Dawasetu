@@ -1,7 +1,9 @@
-const RAW_BASE =
-  (import.meta.env.VITE_API_BASE_URL || '').trim() ||
-  (import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000')
+const CONFIGURED_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim()
+const RAW_BASE = CONFIGURED_BASE || (import.meta.env.DEV ? '/api' : '')
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, '')
+export const API_CONFIG_ERROR = !API_BASE_URL
+  ? 'Configuration error: VITE_API_BASE_URL is missing. Set VITE_API_BASE_URL to the backend API URL and redeploy.'
+  : ''
 
 export class ApiError extends Error {
   constructor(message, status = 0, isNetworkError = false) {
@@ -13,13 +15,17 @@ export class ApiError extends Error {
 }
 
 async function requestJson(path, options = {}) {
+  if (!API_BASE_URL) {
+    throw new ApiError(API_CONFIG_ERROR, 0, false)
+  }
+
   const url = `${API_BASE_URL}${path}`
   let response
   try {
     response = await fetch(url, options)
   } catch {
     throw new ApiError(
-      'Cannot connect to the DawaSetu backend server (port 8000). Make sure the backend server is running and try again.',
+      'Cannot connect to the DawaSetu backend server. Make sure the backend server is reachable and try again.',
       0,
       true,
     )

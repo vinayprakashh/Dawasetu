@@ -124,7 +124,6 @@ export default function HomeScan({
             ref={fileInputRef}
             type="file"
             accept="image/*"
-            capture="environment"
             onChange={(e) => handleFileSelected(e, onScanFile)}
             className="hidden"
             aria-label={t.scanBtn}

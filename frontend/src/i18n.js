@@ -41,7 +41,8 @@ export const TRANSLATIONS = {
     typePlaceholder: 'Dolo 650, Telma 40, Glycomet 500...',
     searchGo: 'Search',
     searchingBtn: 'Searching...',
-    privacyFooter: 'No photos or personal data are saved.',
+    privacyFooter:
+      'Photos are sent to an outside AI service to read medicine details. Avoid including personal details; photos are not saved by DawaSetu.',
     emptySearchError: 'Please enter a medicine name first.',
     networkError:
       'Cannot connect to the DawaSetu backend server (port 8000). Make sure the backend server is running and try again.',
@@ -62,7 +63,6 @@ export const TRANSLATIONS = {
     audioReadyHint: 'Tap play to hear the Kannada recording',
     audioFallbackHint: 'Audio recording not added yet — tap play for device voice / read summary below',
     priceTitle: 'Same Medicine, Lower Price',
-    officialTag: 'Official PMBJP Price List',
     exactSameSalt: 'Exact same active salt',
     brandedLabel: 'Branded (per tablet)',
     genericLabel: 'Jan Aushadhi (per tablet)',
@@ -172,7 +172,8 @@ export const TRANSLATIONS = {
     typePlaceholder: 'Dolo 650, Telma 40, Glycomet 500...',
     searchGo: 'ಹುಡುಕಿ',
     searchingBtn: 'ಹುಡುಕಲಾಗುತ್ತಿದೆ...',
-    privacyFooter: 'ಯಾವುದೇ ಫೋಟೋ ಅಥವಾ ವೈಯಕ್ತಿಕ ಮಾಹಿತಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.',
+    privacyFooter:
+      'ಔಷಧಿ ವಿವರಗಳನ್ನು ಓದಲು ಫೋಟೋಗಳನ್ನು ಬಾಹ್ಯ AI ಸೇವೆಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ. ವೈಯಕ್ತಿಕ ವಿವರಗಳನ್ನು ತಪ್ಪಿಸಿ; DawaSetu ಯಾವುದೇ ಫೋಟೋವನ್ನು ಉಳಿಸುವುದಿಲ್ಲ.',
     emptySearchError: 'ದಯವಿಟ್ಟು ಮೊದಲು ಔಷಧಿಯ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.',
     networkError:
       'DawaSetu ಬ್ಯಾಕ್‌ಎಂಡ್ ಸರ್ವರ್ (port 8000) ಗೆ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆಯೇ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
@@ -193,7 +194,6 @@ export const TRANSLATIONS = {
     audioReadyHint: 'ಕನ್ನಡ ಧ್ವನಿ ಮಾರ್ಗದರ್ಶನ ಕೇಳಲು ಪ್ಲೇ ಒತ್ತಿರಿ',
     audioFallbackHint: 'MP3 ಧ್ವನಿ ಇನ್ನೂ ಸೇರಿಸಿಲ್ಲ — ಕೇಳಲು ಪ್ಲೇ ಒತ್ತಿರಿ ಅಥವಾ ಕೆಳಗಿನ ಮಾಹಿತಿ ಓದಿ',
     priceTitle: 'ಅದೇ ಔಷಧಿ, ಕಡಿಮೆ ಬೆಲೆ',
-    officialTag: 'ಅಧಿಕೃತ PMBJP ದರ ಪಟ್ಟಿ',
     exactSameSalt: 'ನಿಖರವಾಗಿ ಅದೇ ಮೂಲ ಘಟಕ',
     brandedLabel: 'ಬ್ರಾಂಡೆಡ್ (ಒಂದು ಮಾತ್ರೆ)',
     genericLabel: 'ಜನ ಔಷಧಿ (ಒಂದು ಮಾತ್ರೆ)',

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -10,6 +11,8 @@ import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from config import Settings
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP", "MPO"}
 
@@ -222,6 +225,63 @@ def parse_prescription_json(raw_text: str) -> list[PrescriptionMedicine]:
     return medicines
 
 
+def _extract_provider_error_message(response: httpx.Response) -> str:
+    """Return a concise, single-line provider error message without request headers or payloads."""
+    raw_message = ""
+    try:
+        data = response.json()
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict):
+                raw_message = str(err.get("message") or err.get("status") or "")
+            elif isinstance(err, str):
+                raw_message = err
+            elif data.get("message"):
+                raw_message = str(data.get("message"))
+    except ValueError:
+        raw_message = ""
+
+    if not raw_message:
+        raw_message = getattr(response, "text", "") or ""
+
+    normalized = " ".join(str(raw_message).split())
+    return (normalized[:300] if normalized else "empty error response")
+
+
+async def _post_vision_request(
+    provider: str,
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+) -> Any:
+    """Send a vision API request and log provider status/errors without keys or image data."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            response = await client.post(url, json=payload, headers=headers)
+    except httpx.TimeoutException as exc:
+        logger.warning("Vision provider %s timed out after %.1fs", provider, timeout_seconds)
+        raise ScanError(504, "Strip scan timed out. Please try again or use typed search.") from exc
+    except httpx.HTTPError as exc:
+        logger.warning("Vision provider %s request failed (%s)", provider, type(exc).__name__)
+        raise ScanError(502, "Vision service unavailable. Please use typed search.") from exc
+
+    if response.status_code != 200:
+        err_msg = _extract_provider_error_message(response)
+        logger.warning(
+            "Vision provider %s returned status %s: %s",
+            provider,
+            response.status_code,
+            err_msg,
+        )
+        raise ScanError(502, "Vision service returned an error. Please use typed search.")
+
+    try:
+        return response.json()
+    except ValueError:
+        return {}
+
+
 async def _call_gemini_vision(
     image_bytes: bytes,
     mime_type: str,
@@ -252,22 +312,12 @@ async def _call_gemini_vision(
         },
     }
     headers = {"x-goog-api-key": settings.gemini_api_key}
-
+    body = await _post_vision_request(
+        "gemini", url, payload, headers, settings.scan_timeout_seconds
+    )
     try:
-        async with httpx.AsyncClient(timeout=settings.scan_timeout_seconds) as client:
-            response = await client.post(url, json=payload, headers=headers)
-    except httpx.TimeoutException as exc:
-        raise ScanError(504, "Strip scan timed out. Please try again or use typed search.") from exc
-    except httpx.HTTPError as exc:
-        raise ScanError(502, "Vision service unavailable. Please use typed search.") from exc
-
-    if response.status_code != 200:
-        raise ScanError(502, "Vision service returned an error. Please use typed search.")
-
-    try:
-        body = response.json()
         return body["candidates"][0]["content"]["parts"][0]["text"]
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (KeyError, IndexError, TypeError):
         return "{}"
 
 
@@ -296,26 +346,16 @@ async def _call_openai_vision(
         ],
     }
     headers = {"Authorization": f"Bearer {settings.openai_api_key}"}
-
+    body = await _post_vision_request(
+        "openai",
+        "https://api.openai.com/v1/chat/completions",
+        payload,
+        headers,
+        settings.scan_timeout_seconds,
+    )
     try:
-        async with httpx.AsyncClient(timeout=settings.scan_timeout_seconds) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                json=payload,
-                headers=headers,
-            )
-    except httpx.TimeoutException as exc:
-        raise ScanError(504, "Strip scan timed out. Please try again or use typed search.") from exc
-    except httpx.HTTPError as exc:
-        raise ScanError(502, "Vision service unavailable. Please use typed search.") from exc
-
-    if response.status_code != 200:
-        raise ScanError(502, "Vision service returned an error. Please use typed search.")
-
-    try:
-        body = response.json()
         return body["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (KeyError, IndexError, TypeError):
         return "{}"
 
 

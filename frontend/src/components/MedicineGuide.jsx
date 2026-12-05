@@ -230,12 +230,6 @@ export default function MedicineGuide({
         >
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="px-2 py-0.5 rounded-sm bg-lime text-on-lime font-title text-title-lg">{t.priceTitle}</h2>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-ink border border-ink font-label text-label-sm">
-              <span className="material-symbols-outlined text-sm" aria-hidden="true">
-                verified
-              </span>
-              <span>{t.officialTag}</span>
-            </span>
           </div>
 
           <p className="font-body text-body-md text-on-surface-variant">

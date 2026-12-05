@@ -13,6 +13,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from config import get_settings
+from catalog_index import ensure_brand_index
 from data_loader import DEFAULT_GENERICS_PATH, DEFAULT_KENDRAS_PATH, load_generics, load_kendras
 
 DEFAULT_STOCK_DB_PATH = Path(__file__).resolve().parent / "stock.db"
@@ -207,10 +208,53 @@ class BulkStockRequest(BaseModel):
     qty: int = Field(10, ge=0, le=10000)
 
 
+_ALL_COMPOSITIONS_CACHE: dict[str, list[tuple[str, str, str, str]]] = {}
+
+
+def _all_catalog_compositions() -> list[tuple[str, str, str, str]]:
+    """Return unique (generic_id, salt, strength, form) from generics.csv + full brands catalog."""
+    settings = get_settings()
+    cache_key = f"{settings.generics_path}|{settings.brands_path}"
+    cached = _ALL_COMPOSITIONS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    items: list[tuple[str, str, str, str]] = []
+    seen: set[str] = set()
+    for g in load_generics(settings.generics_path):
+        gid = generic_id_for(g.salt, g.strength, g.form)
+        if gid not in seen:
+            seen.add(gid)
+            items.append((gid, g.salt, g.strength, g.form))
+
+    try:
+        db_path = ensure_brand_index(settings.brands_path)
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            for salt, strength, form in conn.execute(
+                "SELECT DISTINCT salt, strength, form FROM brands ORDER BY salt ASC, strength ASC, form ASC"
+            ):
+                gid = generic_id_for(salt, strength, form)
+                if gid not in seen:
+                    seen.add(gid)
+                    items.append((gid, salt, strength, form))
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+    _ALL_COMPOSITIONS_CACHE[cache_key] = items
+    return items
+
+
 @router.get("/generics/stock")
-def list_kendra_generics_stock(kendra_id: str = Query(..., min_length=1)) -> list[dict[str, Any]]:
+def list_kendra_generics_stock(
+    kendra_id: str = Query(..., min_length=1),
+    q: str = Query("", description="Filter by salt, strength, or form"),
+    limit: int = Query(100, ge=1, le=500),
+) -> dict[str, Any]:
     db_path = _ensure_db()
-    generics = load_generics(get_settings().generics_path)
+    all_comps = _all_catalog_compositions()
     conn = _connect(db_path)
     try:
         rows = conn.execute(
@@ -222,38 +266,33 @@ def list_kendra_generics_stock(kendra_id: str = Query(..., min_length=1)) -> lis
 
     stock_map = {r["generic_id"]: (int(r["qty"]), float(r["updated_at"])) for r in rows}
     now = time.time()
-    seen: set[str] = set()
+    q_low = q.strip().lower()
+
+    matched_rows: list[tuple[str, str, str, str]] = []
+    if q_low:
+        terms = q_low.split()
+        for entry in all_comps:
+            hay = entry[0].lower()
+            if all(term in hay for term in terms):
+                matched_rows.append(entry)
+    else:
+        matched_rows = all_comps
+
     items: list[dict[str, Any]] = []
-    for g in generics:
-        gid = generic_id_for(g.salt, g.strength, g.form)
-        if gid in seen:
-            continue
-        seen.add(gid)
+    for gid, salt, strength, form in matched_rows[:limit]:
         qty, updated_at = stock_map.get(gid, (0, now))
         items.append(
             {
                 "generic_id": gid,
-                "salt": g.salt,
-                "strength": g.strength,
-                "form": g.form,
+                "salt": salt,
+                "strength": strength,
+                "form": form,
                 "qty": qty,
                 "updated_at": updated_at,
             }
         )
-    for gid, (qty, updated_at) in stock_map.items():
-        if gid not in seen:
-            parts = gid.split("|")
-            items.append(
-                {
-                    "generic_id": gid,
-                    "salt": parts[0] if len(parts) > 0 else gid,
-                    "strength": parts[1] if len(parts) > 1 else "",
-                    "form": parts[2] if len(parts) > 2 else "",
-                    "qty": qty,
-                    "updated_at": updated_at,
-                }
-            )
-    return items
+
+    return {"total": len(all_comps), "matched": len(matched_rows), "items": items}
 
 
 @router.post("/kendras/{kendra_id}/stock/all")
@@ -265,12 +304,9 @@ def add_all_kendra_stock(
     if x_kendra_admin_pin.strip() != _admin_pin():
         raise HTTPException(status_code=401, detail="Kendra admin authentication required.")
     db_path = _ensure_db()
-    generics = load_generics(get_settings().generics_path)
+    all_comps = _all_catalog_compositions()
     now = time.time()
-    rows = [
-        (kendra_id, generic_id_for(g.salt, g.strength, g.form), payload.qty, now)
-        for g in generics
-    ]
+    rows = [(kendra_id, gid, payload.qty, now) for gid, _, _, _ in all_comps]
     conn = _connect(db_path)
     try:
         conn.executemany(

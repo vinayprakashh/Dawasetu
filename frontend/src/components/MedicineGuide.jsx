@@ -54,7 +54,10 @@ export default function MedicineGuide({
   const audioRef = useRef(null)
 
   const genericId =
-    result?.generic_id ?? result?.generic?.id ?? selectedCandidate?.generic_id ?? selectedCandidate?.id
+    result?.generic_id ??
+    (result?.salt && result?.strength && result?.form
+      ? `${result.salt}|${result.strength}|${result.form}`
+      : selectedCandidate?.generic_id ?? selectedCandidate?.id)
 
   useEffect(() => {
     if (!navigator.geolocation) return

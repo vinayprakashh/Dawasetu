@@ -1025,6 +1025,7 @@ def build_result(
         "salt": brand.salt,
         "strength": brand.strength,
         "form": brand.form,
+        "generic_id": f"{generic.salt.strip()}|{generic.strength.strip()}|{generic.form.strip()}",
         "generic_name": generic_name,
         "matched_via": matched_via,
         "generics": generics_payload,

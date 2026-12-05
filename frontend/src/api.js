@@ -131,8 +131,14 @@ export function verifyKendraAdminPin(pin) {
   })
 }
 
-export function getGenericsStockForKendra(kendraId) {
-  const params = new URLSearchParams({ kendra_id: kendraId })
+export function getGenericsStockForKendra(kendraId, q = '', limit = 100) {
+  const params = new URLSearchParams({
+    kendra_id: kendraId,
+    limit: String(limit),
+  })
+  if (q && q.trim()) {
+    params.set('q', q.trim())
+  }
   return requestJson(`/generics/stock?${params.toString()}`)
 }
 

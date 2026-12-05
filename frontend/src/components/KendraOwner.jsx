@@ -13,6 +13,8 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
   const [kendras, setKendras] = useState([])
   const [kendraId, setKendraId] = useState('1')
   const [items, setItems] = useState([])
+  const [totalMedicines, setTotalMedicines] = useState(0)
+  const [matchedMedicines, setMatchedMedicines] = useState(0)
   const [searchTerm, setSearchTerm] = useState('')
   const [catalogHits, setCatalogHits] = useState([])
   const [searchingCatalog, setSearchingCatalog] = useState(false)
@@ -35,18 +37,30 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
       .catch(() => {})
   }, [])
 
-  const loadKendraStock = () => {
+  const loadKendraStock = (query = searchTerm) => {
     if (!kendraId) return
-    getGenericsStockForKendra(kendraId)
-      .then((list) => {
-        if (Array.isArray(list)) setItems(list)
+    getGenericsStockForKendra(kendraId, query, 100)
+      .then((resp) => {
+        if (Array.isArray(resp)) {
+          setItems(resp)
+          setTotalMedicines(resp.length)
+          setMatchedMedicines(resp.length)
+        } else if (resp && Array.isArray(resp.items)) {
+          setItems(resp.items)
+          setTotalMedicines(Number(resp.total ?? resp.items.length))
+          setMatchedMedicines(Number(resp.matched ?? resp.items.length))
+        }
       })
       .catch(() => {})
   }
 
   useEffect(() => {
-    if (adminPin) loadKendraStock()
-  }, [kendraId, adminPin])
+    if (!adminPin) return
+    const timer = setTimeout(() => {
+      loadKendraStock(searchTerm)
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [kendraId, adminPin, searchTerm])
 
   const adjustQty = async (gid, nextQtyRaw) => {
     const nextQty = Math.max(0, Number(nextQtyRaw) || 0)
@@ -64,10 +78,11 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
     setBulkBusy(true)
     setBulkNote('')
     try {
-      await addAllKendraStock(kendraId, 10, adminPin)
-      loadKendraStock()
-      setBulkNote('Added +10 stock to all Jan Aushadhi medicines.')
-      setTimeout(() => setBulkNote(''), 3000)
+      const resp = await addAllKendraStock(kendraId, 10, adminPin)
+      loadKendraStock(searchTerm)
+      const count = resp?.updated_count ?? totalMedicines
+      setBulkNote(`Added +10 stock across all ${count} dataset medicines (synced live with Patient Portal).`)
+      setTimeout(() => setBulkNote(''), 4000)
     } catch {
       // ignore
     } finally {
@@ -248,7 +263,7 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
           </div>
         ) : null}
 
-        {/* Add All Medicines in Jan Aushadhi Kendra */}
+        {/* Add All Medicines across Full Dataset */}
         <button
           type="button"
           disabled={bulkBusy}
@@ -258,8 +273,18 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
           <span className="material-symbols-outlined text-xl" aria-hidden="true">
             library_add
           </span>
-          <span>{bulkBusy ? 'Adding...' : 'Add All Medicines (+10 Stock Each)'}</span>
+          <span>
+            {bulkBusy
+              ? 'Adding all medicines...'
+              : `Add All ${totalMedicines || ''} Medicines (+10 Stock Each)`}
+          </span>
         </button>
+
+        {totalMedicines > 0 ? (
+          <p className="font-body text-label-sm text-on-surface-variant text-center">
+            Showing {filteredItems.length} of {matchedMedicines} matching ({totalMedicines} total generic compositions synced live with Patient Portal)
+          </p>
+        ) : null}
 
         {bulkNote ? (
           <p className="font-label text-label-sm text-emerald text-center">{bulkNote}</p>

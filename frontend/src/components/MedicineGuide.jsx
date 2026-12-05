@@ -222,6 +222,28 @@ export default function MedicineGuide({
     expiryIcon = 'event_available'
   }
 
+  const BLINKIT_OTC_SALTS = [
+    'paracetamol',
+    'acetaminophen',
+    'ibuprofen',
+    'diclofenac',
+    'cetirizine',
+    'loratadine',
+    'pantoprazole',
+    'omeprazole',
+    'rabeprazole',
+    'famotidine',
+    'loperamide',
+    'oral rehydration',
+    'calcium',
+    'cholecalciferol',
+    'vitamin d3',
+    'folic acid',
+  ]
+  const saltLower = String(result.salt || '').toLowerCase()
+  const supports10MinOtc =
+    !saltLower.includes('+') && BLINKIT_OTC_SALTS.some((s) => saltLower.includes(s))
+
   const nearestKendra = stockList[0] || null
   const nearestOutOfStock = Boolean(nearestKendra && Number(nearestKendra.qty) === 0)
   const nextInStockKendra = nearestOutOfStock
@@ -232,7 +254,8 @@ export default function MedicineGuide({
     stockList.find((k) => k.kendra_id === selectedKendraId && Number(k.qty) > 0) ||
     firstAvailableKendra
   const showGetItFast = Boolean(
-    nearestKendra && (Number(nearestKendra.qty) === 0 || Number(nearestKendra.distance_km) > 5),
+    supports10MinOtc ||
+      (nearestKendra && (Number(nearestKendra.qty) === 0 || Number(nearestKendra.distance_km) > 5)),
   )
 
   const handleReserveOrder = async (targetKendra = activeReserveKendra) => {
@@ -257,28 +280,6 @@ export default function MedicineGuide({
       setReserving(false)
     }
   }
-
-  const BLINKIT_OTC_SALTS = [
-    'paracetamol',
-    'acetaminophen',
-    'ibuprofen',
-    'diclofenac',
-    'cetirizine',
-    'loratadine',
-    'pantoprazole',
-    'omeprazole',
-    'rabeprazole',
-    'famotidine',
-    'loperamide',
-    'oral rehydration',
-    'calcium',
-    'cholecalciferol',
-    'vitamin d3',
-    'folic acid',
-  ]
-  const saltLower = String(result.salt || '').toLowerCase()
-  const supports10MinOtc =
-    !saltLower.includes('+') && BLINKIT_OTC_SALTS.some((s) => saltLower.includes(s))
 
   const quickPharmacyQuery = encodeURIComponent(
     `${result.brand || result.salt || ''}`.trim(),
@@ -707,8 +708,8 @@ export default function MedicineGuide({
             </div>
 
             <div className="flex flex-col gap-1 font-body text-body-md">
-              {Number(nearestKendra.qty) === 0 ? <p>{t.getItFastOutReason}</p> : null}
-              {Number(nearestKendra.distance_km) > 5 ? <p>{t.getItFastFarReason}</p> : null}
+              {nearestKendra && Number(nearestKendra.qty) === 0 ? <p>{t.getItFastOutReason}</p> : null}
+              {nearestKendra && Number(nearestKendra.distance_km) > 5 ? <p>{t.getItFastFarReason}</p> : null}
             </div>
 
             {nextInStockKendra ? (

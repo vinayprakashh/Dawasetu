@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import random
 import sqlite3
 import time
@@ -8,13 +9,17 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from config import get_settings
 from data_loader import DEFAULT_GENERICS_PATH, DEFAULT_KENDRAS_PATH, load_generics, load_kendras
 
 DEFAULT_STOCK_DB_PATH = Path(__file__).resolve().parent / "stock.db"
+
+
+def _admin_pin() -> str:
+    return os.getenv("KENDRA_ADMIN_PIN", "1234").strip() or "1234"
 
 _BENGALURU_CENTER = (12.9716, 77.5946)
 _AREA_COORDS: dict[str, tuple[float, float]] = {
@@ -187,8 +192,25 @@ def get_kendras_stock(
     return result
 
 
+class AdminVerifyRequest(BaseModel):
+    pin: str = Field(..., min_length=1)
+
+
+@router.post("/kendra-admin/verify")
+def verify_kendra_admin(payload: AdminVerifyRequest) -> dict[str, bool]:
+    if payload.pin.strip() != _admin_pin():
+        raise HTTPException(status_code=401, detail="Invalid Kendra admin PIN.")
+    return {"ok": True}
+
+
 @router.put("/kendras/{kendra_id}/stock")
-def update_kendra_stock(kendra_id: str, payload: StockUpdateRequest) -> dict[str, Any]:
+def update_kendra_stock(
+    kendra_id: str,
+    payload: StockUpdateRequest,
+    x_kendra_admin_pin: str = Header(default=""),
+) -> dict[str, Any]:
+    if x_kendra_admin_pin.strip() != _admin_pin():
+        raise HTTPException(status_code=401, detail="Kendra admin authentication required.")
     db_path = _ensure_db()
     now = time.time()
     conn = _connect(db_path)

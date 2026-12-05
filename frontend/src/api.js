@@ -123,14 +123,25 @@ export function getKendraStock(genericId, { lat, lng } = {}) {
   return requestJson(qs ? `/kendras/stock?${qs}` : '/kendras/stock')
 }
 
-export function setStock(kendraId, genericIdOrPayload, maybeQty) {
+export function verifyKendraAdminPin(pin) {
+  return requestJson('/kendra-admin/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  })
+}
+
+export function setStock(kendraId, genericIdOrPayload, maybeQty, adminPin = '') {
   const payload =
     typeof genericIdOrPayload === 'object' && genericIdOrPayload !== null
       ? genericIdOrPayload
       : { generic_id: genericIdOrPayload, qty: maybeQty }
   return requestJson(`/kendras/${encodeURIComponent(kendraId)}/stock`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-kendra-admin-pin': adminPin,
+    },
     body: JSON.stringify({
       generic_id: payload.generic_id,
       qty: Number(payload.qty),

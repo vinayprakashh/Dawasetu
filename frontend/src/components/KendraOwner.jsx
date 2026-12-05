@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getKendraStock, searchKendras, setStock } from '../api'
+import { getKendraStock, searchKendras, setStock, verifyKendraAdminPin } from '../api'
 import TopBar from './TopBar'
 
 const DEMO_GENERICS = [
@@ -19,6 +19,10 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
   const [kendras, setKendras] = useState([])
   const [kendraId, setKendraId] = useState('1')
   const [qtys, setQtys] = useState({})
+  const [pinInput, setPinInput] = useState('')
+  const [adminPin, setAdminPin] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [verifying, setVerifying] = useState(false)
 
   useEffect(() => {
     searchKendras('')
@@ -54,10 +58,69 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
     const nextQty = Math.max(0, (qtys[gid] ?? 0) + delta)
     setQtys((prev) => ({ ...prev, [gid]: nextQty }))
     try {
-      await setStock(kendraId, gid, nextQty)
+      await setStock(kendraId, gid, nextQty, adminPin)
     } catch {
       // ignore transient error
     }
+  }
+
+  const handleUnlock = async (e) => {
+    e.preventDefault()
+    setAuthError('')
+    setVerifying(true)
+    try {
+      await verifyKendraAdminPin(pinInput.trim())
+      setAdminPin(pinInput.trim())
+    } catch (err) {
+      setAuthError(err?.message || 'Invalid PIN')
+    } finally {
+      setVerifying(false)
+    }
+  }
+
+  if (!adminPin) {
+    return (
+      <div className="min-h-screen max-w-md mx-auto flex flex-col bg-background">
+        <TopBar
+          lang={lang}
+          onLangChange={onLangChange}
+          onHome={onHome}
+          subtitle={t.kendraOwnerTitle}
+        />
+        <main className="flex-1 px-gutter-md py-gutter-lg flex flex-col justify-center gap-4">
+          <form
+            onSubmit={handleUnlock}
+            className="bg-surface border-2 border-primary rounded-lg p-5 flex flex-col gap-3"
+          >
+            <h1 className="font-headline text-title-lg text-on-surface">
+              Kendra Stock Admin Login
+            </h1>
+            <p className="font-body text-label-md text-on-surface-variant">
+              Only authorized Kendra admins can update stock. (Demo PIN: 1234)
+            </p>
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Enter Admin PIN"
+              className="min-h-12 px-3 rounded-md border border-outline bg-background text-on-background font-mono text-mono-md"
+            />
+            {authError ? (
+              <p role="alert" className="font-label text-label-sm text-error">
+                {authError}
+              </p>
+            ) : null}
+            <button
+              type="submit"
+              disabled={verifying || !pinInput.trim()}
+              className="min-h-12 px-4 rounded-md bg-primary text-on-primary font-label text-label-lg disabled:opacity-60"
+            >
+              {verifying ? 'Verifying...' : 'Unlock Stock Admin'}
+            </button>
+          </form>
+        </main>
+      </div>
+    )
   }
 
   return (

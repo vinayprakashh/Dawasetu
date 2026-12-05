@@ -18,7 +18,14 @@ def test_stock_decrement_on_order(tmp_path: Path, monkeypatch) -> None:
     client = TestClient(app_main.app)
     generic_id = "Paracetamol|650mg|Tablet"
 
-    put_resp = client.put("/kendras/1/stock", json={"generic_id": generic_id, "qty": 10})
+    # Unauthenticated PUT must be rejected
+    assert client.put("/kendras/1/stock", json={"generic_id": generic_id, "qty": 10}).status_code == 401
+
+    put_resp = client.put(
+        "/kendras/1/stock",
+        json={"generic_id": generic_id, "qty": 10},
+        headers={"x-kendra-admin-pin": "1234"},
+    )
     assert put_resp.status_code == 200
     assert put_resp.json()["qty"] == 10
 
@@ -41,7 +48,11 @@ def test_no_overselling_when_qty_exceeds_stock(tmp_path: Path, monkeypatch) -> N
     client = TestClient(app_main.app)
     generic_id = "Paracetamol|650mg|Tablet"
 
-    client.put("/kendras/2/stock", json={"generic_id": generic_id, "qty": 2})
+    client.put(
+        "/kendras/2/stock",
+        json={"generic_id": generic_id, "qty": 2},
+        headers={"x-kendra-admin-pin": "1234"},
+    )
     bad_order = client.post(
         "/orders",
         json={"kendra_id": "2", "generic_id": generic_id, "qty": 5},
@@ -60,7 +71,11 @@ def test_order_status_progression_over_elapsed_time(tmp_path: Path, monkeypatch)
 
     t0 = 1000.0
     monkeypatch.setattr(stock.time, "time", lambda: t0)
-    client.put("/kendras/1/stock", json={"generic_id": generic_id, "qty": 5})
+    client.put(
+        "/kendras/1/stock",
+        json={"generic_id": generic_id, "qty": 5},
+        headers={"x-kendra-admin-pin": "1234"},
+    )
     order = client.post(
         "/orders",
         json={"kendra_id": "1", "generic_id": generic_id, "qty": 1},

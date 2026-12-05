@@ -54,7 +54,7 @@ def get_settings() -> Settings:
         openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
         openai_vision_model=os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
         scan_max_bytes=_parse_int_env("SCAN_MAX_BYTES", 10 * 1024 * 1024),
-        scan_timeout_seconds=_parse_float_env("SCAN_TIMEOUT_SECONDS", 15.0),
+        scan_timeout_seconds=_parse_float_env("SCAN_TIMEOUT_SECONDS", 25.0),
         audio_dir=BACKEND_DIR / "audio",
         brands_path=BACKEND_DIR / "brands.csv",
         generics_path=BACKEND_DIR / "generics.csv",

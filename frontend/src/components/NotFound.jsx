@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react'
+import { speakText, stopSpeaking } from '../speech'
+import TopBar from './TopBar'
+
+export default function NotFound({
+  lang,
+  onLangChange,
+  t,
+  reason = 'not_found',
+  errorDetail = '',
+  onScanAgain,
+  onTypeManually,
+  onHome,
+}) {
+  const [speaking, setSpeaking] = useState(false)
+
+  useEffect(() => {
+    return () => stopSpeaking()
+  }, [])
+
+  const handleListen = () => {
+    if (speaking) {
+      stopSpeaking()
+      setSpeaking(false)
+      return
+    }
+    const text =
+      lang === 'kn'
+        ? `${t.notFoundTitle} ${t.tipLight}. ${t.tipType}. ${t.tipPharmacist}.`
+        : `${t.notFoundTitle} ${t.tipLight}. ${t.tipType}. ${t.tipPharmacist}.`
+    setSpeaking(true)
+    const started = speakText(text, lang, () => setSpeaking(false))
+    if (!started) setSpeaking(false)
+  }
+
+  return (
+    <div className="min-h-screen max-w-md mx-auto flex flex-col justify-between bg-background">
+      <TopBar
+        lang={lang}
+        onLangChange={onLangChange}
+        onBack={() => {
+          stopSpeaking()
+          onHome()
+        }}
+        onHome={() => {
+          stopSpeaking()
+          onHome()
+        }}
+        backAriaLabel="Back to Home"
+      />
+
+      <main className="flex-1 px-gutter-md py-gutter-lg flex flex-col gap-gutter-lg">
+        <div className="relative rounded-xl bg-surface border border-outline-variant p-4 flex flex-col items-center">
+          <img
+            src="/images/not-found.png"
+            alt="Magnifying glass over a medicine blister strip"
+            className="w-full h-48 object-contain rounded-lg"
+          />
+          <button
+            id="not-found-speak-btn"
+            type="button"
+            onClick={handleListen}
+            aria-label="Listen to message aloud"
+            className={`mt-3 min-h-14 px-5 py-3 rounded-full bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center gap-2 transition-transform duration-state-change active:scale-95 ${
+              speaking ? 'ring-4 ring-primary' : ''
+            }`}
+          >
+            <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+              volume_up
+            </span>
+            <span>{t.listenHelp}</span>
+          </button>
+        </div>
+
+        <div className="text-center flex flex-col gap-2">
+          <h1 className="font-headline text-headline-lg-mobile text-on-background text-balance">
+            {t.notFoundTitle}
+          </h1>
+          <p className="font-body text-body-md text-on-surface-variant text-pretty">
+            {reason === 'no_exact_generic' ? t.noExactGenericNote : errorDetail || t.notFoundSub}
+          </p>
+        </div>
+
+        <section
+          aria-label="Helpful next steps"
+          className="bg-surface border border-outline-variant rounded-lg p-4 flex flex-col gap-4"
+        >
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-md bg-amber-container text-on-amber-container flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                wb_sunny
+              </span>
+            </span>
+            <span className="font-body text-body-md text-on-surface">{t.tipLight}</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-md bg-primary-soft text-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                keyboard
+              </span>
+            </span>
+            <span className="font-body text-body-md text-on-surface">{t.tipType}</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-md bg-emerald-soft text-emerald flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+                local_pharmacy
+              </span>
+            </span>
+            <span className="font-body text-body-md text-on-surface">{t.tipPharmacist}</span>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-3 pb-gutter-md">
+          <button
+            type="button"
+            onClick={() => {
+              stopSpeaking()
+              onScanAgain()
+            }}
+            className="w-full min-h-14 px-5 py-4 rounded-lg bg-primary text-on-primary font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change active:scale-[0.98]"
+          >
+            <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+              document_scanner
+            </span>
+            <span>{t.scanAgain}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              stopSpeaking()
+              onTypeManually()
+            }}
+            className="w-full min-h-14 px-5 py-4 rounded-lg bg-surface text-primary border-2 border-primary font-label text-label-lg flex items-center justify-center gap-3 transition-transform duration-state-change active:scale-[0.98]"
+          >
+            <span className="material-symbols-outlined text-2xl" aria-hidden="true">
+              keyboard
+            </span>
+            <span>{t.typeManual}</span>
+          </button>
+        </section>
+      </main>
+    </div>
+  )
+}

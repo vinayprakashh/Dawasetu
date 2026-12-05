@@ -50,7 +50,7 @@ class SavingsItemRequest(BaseModel):
 
 class SavingsTotalRequest(BaseModel):
     items: list[SavingsItemRequest] = Field(default_factory=list, max_length=50)
-    lang: str = "kn"
+    lang: str = Field("kn", pattern="^(en|kn|hi)$")
 
 
 class ExpiryCheckRequest(BaseModel):
@@ -148,7 +148,7 @@ async def scan(photo: UploadFile = File(...)) -> dict[str, Any]:
 def result(
     brand_id: str,
     tablets_per_month: int = Query(30, ge=1, le=1000),
-    lang: str = Query("kn", pattern="^(kn|hi)$"),
+    lang: str = Query("kn", pattern="^(en|kn|hi)$"),
 ) -> dict[str, Any]:
     """Return confirmed medicine pricing comparison, savings, audio URL, and warning."""
     settings = _active_settings()

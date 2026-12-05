@@ -126,7 +126,7 @@ Fetch confirmed medicine details, exact Jan Aushadhi generic match (`salt`, `str
 | Name | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `tablets_per_month` | `integer` | No | `30` | Tablet/unit count per month (`1`–`1000`) |
-| `lang` | `string` | No | `"kn"` | Preferred audio language: `"kn"` (Kannada) or `"hi"` (Hindi) |
+| `lang` | `string` | No | `"kn"` | Display/audio language: `"en"`, `"kn"` (Kannada), or `"hi"` (Hindi) |
 
 **Response (`200 OK`) — Exact Generic Found**
 

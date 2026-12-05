@@ -352,14 +352,24 @@ def build_result(
         ),
     }
 
-    share_text = (
-        f"DawaSetu Savings Check\n"
-        f"Medicine: {brand.brand}\n"
-        f"Generic: {brand.salt} {brand.strength} ({brand.form})\n"
-        f"Brand: ₹{b_str}/tablet | Jan Aushadhi: ₹{g_str}/tablet\n"
-        f"Saving: ₹{s_str}/tablet (₹{m_str}/month for {tablets_per_month} tablets)\n"
-        f"Note: {WARNING_TEXT}."
-    )
+    if normalize_text(lang) == "kn":
+        share_text = (
+            f"DawaSetu ಉಳಿತಾಯ ಮಾಹಿತಿ\n"
+            f"ಔಷಧಿ: {brand.brand}\n"
+            f"ಜೆನೆರಿಕ್: {brand.salt} {brand.strength} ({brand.form})\n"
+            f"ಬ್ರಾಂಡ್ ಬೆಲೆ: ₹{b_str}/ಮಾತ್ರೆ | ಜನ ಔಷಧಿ: ₹{g_str}/ಮಾತ್ರೆ\n"
+            f"ಉಳಿತಾಯ: ₹{s_str}/ಮಾತ್ರೆ (ತಿಂಗಳಿಗೆ {tablets_per_month} ಮಾತ್ರೆಗಳಿಗೆ ₹{m_str})\n"
+            f"ಸೂಚನೆ: {WARNING_TEXT}."
+        )
+    else:
+        share_text = (
+            f"DawaSetu Savings Check\n"
+            f"Medicine: {brand.brand}\n"
+            f"Generic: {brand.salt} {brand.strength} ({brand.form})\n"
+            f"Brand: ₹{b_str}/tablet | Jan Aushadhi: ₹{g_str}/tablet\n"
+            f"Saving: ₹{s_str}/tablet (₹{m_str}/month for {tablets_per_month} tablets)\n"
+            f"Note: {WARNING_TEXT}."
+        )
 
     return {
         "status": "ok",

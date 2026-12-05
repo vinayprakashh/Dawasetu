@@ -11,7 +11,10 @@
   - `scanner.py` — Strip image validation (type/size/timeout) and Gemini Vision extraction (`brand`, `strength`, optional `expiry_date`)
   - `brands.csv`, `generics.csv`, `kendras.csv` — Medicine & Kendra CSV catalogs
   - `audio/` — Kannada (`<id>.mp3`) and Hindi (`hi/<id>.mp3`) speaker-verified audio directory
-- `frontend/` — Frontend UI (Stitch export, to be connected)
+- `frontend/` — React + Vite + Tailwind UI connected to the Stitch design & backend API
+  - `index.html`, `tailwind.config.js`, `src/i18n.js` — Stitch design tokens + English (`EN`) and Kannada (`ಕನ್ನಡ`) UI dictionaries
+  - `src/api.js` — Backend HTTP client (`VITE_API_BASE_URL`, defaulting to `http://localhost:8000`)
+  - `src/components/` — `HomeScan`, `ConfirmMedicine`, `MedicineGuide`, `NotFound`, `KendraList`, `SavingsModal`
 - `API.md` — Full backend API contract for frontend integration
 
 ## Backend Setup & Run Commands
@@ -58,3 +61,22 @@ From repository root:
 - Typed search: `http://localhost:8000/search?q=Dolo%20650`
 - Confirmed result: `http://localhost:8000/result/1?tablets_per_month=30`
 - Interactive Swagger docs: `http://localhost:8000/docs`
+
+## Frontend Setup & Run Commands
+
+Copy `frontend/.env.example` to `frontend/.env` if your backend runs on a non-default URL (default is `http://localhost:8000`):
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Production build check:
+
+```powershell
+cd frontend
+npm run build
+```
+
+Open `http://127.0.0.1:5173` (or `http://localhost:5173`) in your browser while the backend is running on port `8000`.

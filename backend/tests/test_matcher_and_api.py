@@ -153,6 +153,10 @@ def test_audio_url_and_serving_only_when_file_exists(tmp_path: Path, monkeypatch
     assert kn_res["audio_url"] == "/audio/1.mp3"
     assert kn_res["audio_urls"] == {"kn": "/audio/1.mp3", "hi": "/audio/hi/1.mp3"}
 
+    en_resp = client.get("/result/1", params={"lang": "en"})
+    assert en_resp.status_code == 200
+    assert en_resp.json()["audio_url"] == "/audio/1.mp3"
+
     hi_res = client.get("/result/1", params={"lang": "hi"}).json()
     assert hi_res["audio_url"] == "/audio/hi/1.mp3"
 

@@ -1,0 +1,341 @@
+import { useEffect, useState } from 'react'
+import {
+  calculateMonthlySavingsTotal,
+  getMedicineResult,
+  scanMedicinePhoto,
+  searchMedicines,
+} from './api'
+import { TRANSLATIONS } from './i18n'
+import ConfirmMedicine from './components/ConfirmMedicine'
+import HomeScan from './components/HomeScan'
+import KendraList from './components/KendraList'
+import MedicineGuide from './components/MedicineGuide'
+import NotFound from './components/NotFound'
+import SavingsModal from './components/SavingsModal'
+
+const LANG_KEY = 'dawasetu_lang'
+const BASKET_KEY = 'dawasetu_basket_items'
+
+function readInitialLang() {
+  try {
+    const saved = localStorage.getItem(LANG_KEY)
+    return saved === 'kn' ? 'kn' : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+function readInitialBasket() {
+  try {
+    const raw = localStorage.getItem(BASKET_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export default function App() {
+  const [lang, setLang] = useState(readInitialLang)
+  const [screen, setScreen] = useState('home')
+  const [previousScreenBeforeKendras, setPreviousScreenBeforeKendras] = useState('home')
+  const [openManualOnHome, setOpenManualOnHome] = useState(false)
+
+  const [candidates, setCandidates] = useState([])
+  const [scanExpiryInfo, setScanExpiryInfo] = useState(null)
+  const [selectedCandidate, setSelectedCandidate] = useState(null)
+  const [result, setResult] = useState(null)
+  const [tabletsPerMonth, setTabletsPerMonth] = useState(30)
+
+  const [notFoundReason, setNotFoundReason] = useState('not_found')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [loadingMode, setLoadingMode] = useState('')
+  const [selectingId, setSelectingId] = useState(null)
+  const [isUpdatingTablets, setIsUpdatingTablets] = useState(false)
+
+  const [basketItems, setBasketItems] = useState(readInitialBasket)
+  const [basketSummary, setBasketSummary] = useState({
+    matched_count: 0,
+    total_monthly_saving: 0,
+    items: [],
+  })
+  const [savingsModalOpen, setSavingsModalOpen] = useState(false)
+
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [screen])
+
+  const handleLangChange = (nextLang) => {
+    const normalized = nextLang === 'kn' ? 'kn' : 'en'
+    setLang(normalized)
+    try {
+      localStorage.setItem(LANG_KEY, normalized)
+    } catch {
+      // storage optional
+    }
+  }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BASKET_KEY, JSON.stringify(basketItems))
+    } catch {
+      // storage optional
+    }
+
+    if (basketItems.length === 0) {
+      setBasketSummary({ matched_count: 0, total_monthly_saving: 0, items: [] })
+      return
+    }
+
+    let cancelled = false
+    calculateMonthlySavingsTotal(basketItems, lang)
+      .then((data) => {
+        if (!cancelled) setBasketSummary(data)
+      })
+      .catch(() => {
+        // leave previous summary intact if backend unreachable
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [basketItems, lang])
+
+  // Refresh share_text/display_text if user switches EN <-> KN while viewing a result
+  useEffect(() => {
+    if (screen !== 'guide' || !selectedCandidate?.id) return
+    let cancelled = false
+    getMedicineResult(selectedCandidate.id, { tabletsPerMonth, lang })
+      .then((data) => {
+        if (!cancelled && data.status === 'ok') {
+          setResult(data)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [lang, screen, selectedCandidate?.id, tabletsPerMonth])
+
+  const goHome = (withManualOpen = false) => {
+    setErrorMessage('')
+    setOpenManualOnHome(withManualOpen)
+    setScreen('home')
+  }
+
+  const handleScanFile = async (file) => {
+    setErrorMessage('')
+    setIsLoading(true)
+    setLoadingMode('scan')
+    try {
+      const data = await scanMedicinePhoto(file)
+      const expiryInfo = data.detected_expiry
+        ? {
+            expiry_date: data.detected_expiry,
+            detected_expiry: data.detected_expiry,
+            expiry_status: data.expiry_status || 'unconfirmed',
+          }
+        : null
+      setScanExpiryInfo(expiryInfo)
+      if (data.status === 'not_found' || !data.candidates?.length) {
+        setCandidates([])
+        setNotFoundReason('not_found')
+        setScreen('not-found')
+      } else {
+        setCandidates(data.candidates.slice(0, 3))
+        setScreen('confirm')
+      }
+    } catch (err) {
+      setErrorMessage(err.message)
+    } finally {
+      setIsLoading(false)
+      setLoadingMode('')
+    }
+  }
+
+  const handleSearchQuery = async (query) => {
+    setErrorMessage('')
+    setIsLoading(true)
+    setLoadingMode('search')
+    setScanExpiryInfo(null)
+    try {
+      const data = await searchMedicines(query)
+      if (data.status === 'not_found' || !data.candidates?.length) {
+        setCandidates([])
+        setNotFoundReason('not_found')
+        setScreen('not-found')
+      } else {
+        setCandidates(data.candidates.slice(0, 3))
+        setScreen('confirm')
+      }
+    } catch (err) {
+      setErrorMessage(err.message)
+    } finally {
+      setIsLoading(false)
+      setLoadingMode('')
+    }
+  }
+
+  const handleSelectCandidate = async (candidate) => {
+    setErrorMessage('')
+    setSelectingId(candidate.id)
+    setSelectedCandidate(candidate)
+    const defaultQty = 30
+    setTabletsPerMonth(defaultQty)
+    try {
+      const data = await getMedicineResult(candidate.id, {
+        tabletsPerMonth: defaultQty,
+        lang,
+      })
+      if (data.status === 'not_found') {
+        setResult(null)
+        setNotFoundReason('no_exact_generic')
+        setScreen('not-found')
+      } else {
+        setResult(data)
+        setScreen('guide')
+      }
+    } catch (err) {
+      setErrorMessage(err.message)
+    } finally {
+      setSelectingId(null)
+    }
+  }
+
+  const handleChangeTablets = async (nextQty) => {
+    if (!selectedCandidate?.id) return
+    setIsUpdatingTablets(true)
+    try {
+      const data = await getMedicineResult(selectedCandidate.id, {
+        tabletsPerMonth: nextQty,
+        lang,
+      })
+      if (data.status === 'ok') {
+        setTabletsPerMonth(nextQty)
+        setResult(data)
+        setBasketItems((prev) =>
+          prev.map((item) =>
+            item.id === selectedCandidate.id ? { ...item, tablets_per_month: nextQty } : item,
+          ),
+        )
+      }
+    } finally {
+      setIsUpdatingTablets(false)
+    }
+  }
+
+  const isSavedInBasket = Boolean(
+    selectedCandidate?.id && basketItems.some((item) => item.id === selectedCandidate.id),
+  )
+
+  const handleToggleBasketItem = () => {
+    if (!selectedCandidate?.id) return
+    setBasketItems((prev) => {
+      const exists = prev.some((item) => item.id === selectedCandidate.id)
+      if (exists) {
+        return prev.filter((item) => item.id !== selectedCandidate.id)
+      }
+      return [...prev, { id: selectedCandidate.id, tablets_per_month: tabletsPerMonth }]
+    })
+  }
+
+  const openKendrasFrom = (fromScreen) => {
+    setPreviousScreenBeforeKendras(fromScreen)
+    setSavingsModalOpen(false)
+    setScreen('kendras')
+  }
+
+  return (
+    <>
+      {screen === 'home' ? (
+        <HomeScan
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          totalSaved={basketSummary.total_monthly_saving || 0}
+          onOpenSavings={() => setSavingsModalOpen(true)}
+          onScanFile={handleScanFile}
+          onSearchQuery={handleSearchQuery}
+          onOpenKendras={() => openKendrasFrom('home')}
+          isLoading={isLoading}
+          loadingMode={loadingMode}
+          errorMessage={errorMessage}
+          onClearError={() => setErrorMessage('')}
+          initialManualOpen={openManualOnHome}
+        />
+      ) : null}
+
+      {screen === 'confirm' ? (
+        <ConfirmMedicine
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          candidates={candidates}
+          onSelectCandidate={handleSelectCandidate}
+          onNotFound={() => {
+            setNotFoundReason('not_found')
+            setScreen('not-found')
+          }}
+          onBack={() => goHome(false)}
+          selectingId={selectingId}
+          errorMessage={errorMessage}
+        />
+      ) : null}
+
+      {screen === 'guide' && result ? (
+        <MedicineGuide
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          selectedCandidate={selectedCandidate}
+          result={result}
+          tabletsPerMonth={tabletsPerMonth}
+          onChangeTablets={handleChangeTablets}
+          isUpdatingTablets={isUpdatingTablets}
+          scanExpiryInfo={scanExpiryInfo}
+          isSavedInBasket={isSavedInBasket}
+          onToggleBasketItem={handleToggleBasketItem}
+          onOpenKendras={() => openKendrasFrom('guide')}
+          onBack={() => (candidates.length > 0 ? setScreen('confirm') : goHome(false))}
+          onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      {screen === 'not-found' ? (
+        <NotFound
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          reason={notFoundReason}
+          errorDetail={errorMessage}
+          onScanAgain={() => goHome(false)}
+          onTypeManually={() => goHome(true)}
+          onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      {screen === 'kendras' ? (
+        <KendraList
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          onBack={() => setScreen(previousScreenBeforeKendras)}
+          onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      <SavingsModal
+        open={savingsModalOpen}
+        onClose={() => setSavingsModalOpen(false)}
+        t={t}
+        basketSummary={basketSummary}
+        onRemoveItem={(id) => setBasketItems((prev) => prev.filter((x) => x.id !== id))}
+        onClearBasket={() => setBasketItems([])}
+        onOpenKendras={() => openKendrasFrom('home')}
+      />
+    </>
+  )
+}

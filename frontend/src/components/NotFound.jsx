@@ -23,6 +23,7 @@ export default function NotFound({
   }, [])
 
   const isUnverified = reason === 'unverified'
+  const isNoExactGeneric = reason === 'no_exact_generic'
   const displayTitle = isUnverified ? t.unverifiedTitle : t.notFoundTitle
   const displaySubtitle = isUnverified
     ? lang === 'kn'

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import edge_tts
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from catalog_index import (
@@ -242,3 +244,57 @@ def get_audio(file_path: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="Audio file not found.")
 
     return FileResponse(requested, media_type="audio/mpeg")
+
+
+_TTS_VOICES = {
+    "kn": "kn-IN-SapnaNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "en": "en-IN-NeerjaNeural",
+}
+_TTS_CACHE: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+_TTS_CACHE_MAX = 128
+
+
+@app.get("/tts")
+async def synthesize_tts(
+    text: str = Query(..., min_length=1, max_length=800, description="Text to synthesize"),
+    lang: str = Query("kn", pattern="^(en|kn|hi)$"),
+) -> Response:
+    """Synthesize free neural speech (Kannada, Hindi, English) via edge-tts."""
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Text must not be empty.")
+
+    cache_key = (lang, cleaned)
+    cached = _TTS_CACHE.get(cache_key)
+    if cached is not None:
+        _TTS_CACHE.move_to_end(cache_key)
+        return Response(
+            content=cached,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    voice = _TTS_VOICES.get(lang, _TTS_VOICES["kn"])
+    try:
+        communicator = edge_tts.Communicate(cleaned, voice)
+        audio_bytes = bytearray()
+        async for chunk in communicator.stream():
+            if chunk.get("type") == "audio":
+                audio_bytes.extend(chunk["data"])
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Voice synthesis failed.") from exc
+
+    if not audio_bytes:
+        raise HTTPException(status_code=502, detail="Empty audio returned by voice service.")
+
+    result_bytes = bytes(audio_bytes)
+    _TTS_CACHE[cache_key] = result_bytes
+    if len(_TTS_CACHE) > _TTS_CACHE_MAX:
+        _TTS_CACHE.popitem(last=False)
+
+    return Response(
+        content=result_bytes,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )

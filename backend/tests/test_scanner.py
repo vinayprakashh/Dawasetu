@@ -3,12 +3,18 @@ from io import BytesIO
 
 import httpx
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 import main as app_main
 import scanner
 from config import get_settings
-from scanner import ScanError, parse_prescription_json, parse_vision_json
+from scanner import (
+    ScanError,
+    parse_prescription_json,
+    parse_prescription_ocr_lines,
+    parse_prescription_ocr_text,
+    parse_vision_json,
+)
 
 
 def _make_png_bytes() -> bytes:
@@ -294,8 +300,13 @@ def test_scan_prescription_rejects_empty_wrong_type_oversized_timeout_and_missin
         == 413
     )
 
-    no_keys = replace(get_settings(), gemini_api_key="", openai_api_key="")
-    monkeypatch.setattr(app_main, "_active_settings", lambda: no_keys)
+    no_keys_vision = replace(
+        get_settings(),
+        prescription_ocr_engine="vision",
+        gemini_api_key="",
+        openai_api_key="",
+    )
+    monkeypatch.setattr(app_main, "_active_settings", lambda: no_keys_vision)
     assert (
         client.post(
             "/scan-prescription",
@@ -304,8 +315,12 @@ def test_scan_prescription_rejects_empty_wrong_type_oversized_timeout_and_missin
         == 503
     )
 
-    keyed_settings = replace(get_settings(), gemini_api_key="test-key-not-real")
-    monkeypatch.setattr(app_main, "_active_settings", lambda: keyed_settings)
+    keyed_vision = replace(
+        get_settings(),
+        prescription_ocr_engine="vision",
+        gemini_api_key="test-key-not-real",
+    )
+    monkeypatch.setattr(app_main, "_active_settings", lambda: keyed_vision)
 
     class TimeoutAsyncClient:
         def __init__(self, *args, **kwargs) -> None:
@@ -328,6 +343,118 @@ def test_scan_prescription_rejects_empty_wrong_type_oversized_timeout_and_missin
         ).status_code
         == 504
     )
+
+    # Tesseract mode: missing binary -> 503, timeout -> 504
+    tesseract_settings = replace(get_settings(), prescription_ocr_engine="tesseract")
+    monkeypatch.setattr(app_main, "_active_settings", lambda: tesseract_settings)
+    monkeypatch.setattr(scanner, "_resolve_tesseract_cmd", lambda _settings: None)
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("rx.png", img_bytes, "image/png")},
+        ).status_code
+        == 503
+    )
+
+    monkeypatch.setattr(scanner, "_resolve_tesseract_cmd", lambda _settings: "tesseract")
+
+    def raise_timeout(*_args, **_kwargs):
+        raise ScanError(504, "Prescription scan timed out.")
+
+    monkeypatch.setattr(scanner, "_run_tesseract_prescription_sync", raise_timeout)
+    assert (
+        client.post(
+            "/scan-prescription",
+            files={"photo": ("rx.png", img_bytes, "image/png")},
+        ).status_code
+        == 504
+    )
+
+
+def test_parse_prescription_ocr_lines_skips_headers_and_flags_unclear() -> None:
+    sample_text = "\n".join(
+        [
+            "Dr. Sharma Clinic",
+            "Patient Name: Ramesh Kumar  Age: 58",
+            "Diagnosis: Viral Fever",
+            "1. Tab. Dolo 650mg 1-0-1 after food x 5 days",
+            "2) Tab. Pan 40 mg OD before breakfast",
+            "3. Augmentin 625 Duo 500mg + 125mg BD x 5 days",
+            "Tab. Telma H OD before breakfast",
+            "Advice: Drink plenty of water",
+        ]
+    )
+    meds = parse_prescription_ocr_text(sample_text)
+    assert len(meds) == 4
+
+    assert meds[0] == scanner.PrescriptionMedicine(
+        name="Dolo",
+        strength="650mg",
+        instructions="1-0-1 after food x 5 days",
+        unclear=False,
+    )
+    assert meds[1] == scanner.PrescriptionMedicine(
+        name="Pan",
+        strength="40mg",
+        instructions="OD before breakfast",
+        unclear=False,
+    )
+    assert meds[2] == scanner.PrescriptionMedicine(
+        name="Augmentin 625 Duo",
+        strength="500mg + 125mg",
+        instructions="BD x 5 days",
+        unclear=False,
+    )
+    # Missing strength -> unclear=True
+    assert meds[3] == scanner.PrescriptionMedicine(
+        name="Telma H",
+        strength=None,
+        instructions="OD before breakfast",
+        unclear=True,
+    )
+
+    low_conf = parse_prescription_ocr_lines([("Tab. Dolo 650mg 1-0-1", 42.0)])
+    assert len(low_conf) == 1
+    assert low_conf[0].unclear is True
+
+
+def test_scan_prescription_real_tesseract_ocr_on_rendered_prescription() -> None:
+    settings = replace(get_settings(), prescription_ocr_engine="tesseract")
+    if scanner._resolve_tesseract_cmd(settings) is None:
+        return
+
+    img = Image.new("RGB", (1200, 620), "white")
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("arial.ttf", 34)
+    except OSError:
+        font = ImageFont.load_default()
+
+    lines = [
+        "Dr. Rao Clinic, Bengaluru",
+        "Patient: Sita Devi",
+        "1. Tab. Dolo 650mg 1-0-1 after food",
+        "2. Tab. Pan 40mg OD before breakfast",
+    ]
+    y = 40
+    for line in lines:
+        draw.text((50, y), line, fill="black", font=font)
+        y += 95
+
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+
+    client = TestClient(app_main.app)
+    resp = client.post(
+        "/scan-prescription",
+        files={"photo": ("rx_real.png", buf.getvalue(), "image/png")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    names = " ".join((m.get("name") or "").lower() for m in body["medicines"])
+    assert "dolo" in names
+    assert "pan" in names
 
 
 def test_scanner_logs_provider_status_and_error_without_keys_or_images(monkeypatch, caplog) -> None:

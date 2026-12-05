@@ -8,7 +8,7 @@
   - `main.py` — FastAPI endpoints (`/health`, `/search`, `/scan`, `/result/{id}`, `/savings-total`, `/kendras`, `/expiry-check`, `/audio/...`)
   - `data_loader.py` — Strict CSV loader rejecting missing/invalid values
   - `matcher.py` — Exact `(salt, strength, form)` matching, Decimal savings calculations, expiry checks, and Kannada/Hindi display text
-  - `scanner.py` — Strip image validation (type/size/timeout) and Gemini Vision extraction (`brand`, `strength`, optional `expiry_date`)
+  - `scanner.py` — Strip & prescription image validation, Gemini Vision strip reader (`brand`, `strength`, optional `expiry_date`), and local Tesseract OCR prescription scanner (`POST /scan-prescription`)
   - `brands.csv`, `generics.csv`, `kendras.csv` — Medicine & Kendra CSV catalogs
   - `audio/` — Kannada (`<id>.mp3`) and Hindi (`hi/<id>.mp3`) speaker-verified audio directory
 - `frontend/` — React + Vite + Tailwind UI connected to the Stitch design & backend API

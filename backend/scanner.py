@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
+import re
+import shutil
 from dataclasses import dataclass
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import httpx
-from PIL import Image, ImageOps, UnidentifiedImageError
+import pytesseract
+from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
 
 from config import Settings
 
@@ -385,10 +390,287 @@ async def extract_strip_info(
     return parse_vision_json(raw_text)
 
 
+_HEADER_LINE_RE = re.compile(
+    r"^(?:dr\.?|doctor|clinic|hospital|medical\s+centre|medical\s+center|patient(?:\s+name)?|"
+    r"name|age|sex|gender|date|phone|ph\.?|mob(?:ile)?|address|reg\.?\s*no\.?|diagnosis|dx|"
+    r"c/o|k/c/o|o/e|bp|pulse|temp(?:erature)?|spo2|weight|wt|height|ht|advice|adv|"
+    r"follow\s*up|review|signature|sign|rx\s*only)\b[:\-\s]?",
+    re.IGNORECASE,
+)
+
+_LIST_PREFIX_RE = re.compile(r"^\s*(?:\d{1,2}\s*[.)\-:]|[•*\-])\s*")
+_RX_PREFIX_RE = re.compile(r"^\s*r[/x]\.?\s+", re.IGNORECASE)
+_FORM_PREFIX_RE = re.compile(
+    r"^\s*(?:tab(?:let)?s?|cap(?:sule)?s?|syp|syrup|inj(?:ection)?|susp(?:ension)?|"
+    r"gel|drops?|oint(?:ment)?|cream)\.?\s+",
+    re.IGNORECASE,
+)
+_STRENGTH_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|ug|g|gm|ml|iu|%)"
+    r"(?:\s*\+\s*\d+(?:\.\d+)?\s*(?:mg|mcg|ug|g|gm|ml|iu|%))*"
+    r"(?:\s+(?:SR|ER|DT|CR|XL|MR|XR|DS|Forte))?\b",
+    re.IGNORECASE,
+)
+_INSTRUCTIONS_RE = re.compile(
+    r"(?:\b\d\s*-\s*\d\s*-\s*\d\b|"
+    r"\b(?:OD|BD|BID|TDS|TID|QID|HS|SOS|PRN|STAT)\b|"
+    r"\b(?:once|twice|thrice)\s+(?:a\s+day|daily)\b|"
+    r"\b(?:before|after)\s+(?:food|meals?|breakfast|lunch|dinner)\b|"
+    r"\b(?:at\s+night|bedtime|morning|evening)\b|"
+    r"\b(?:for|x)\s*\d+\s*(?:days?|weeks?|wks?)\b|"
+    r"\b\d+\s*(?:tab|tabs|tablet|tablets|cap|caps|ml)\b)",
+    re.IGNORECASE,
+)
+_OCR_NOISE_RE = re.compile(r"[?~|{}\[\]<>]")
+
+
+def _resolve_tesseract_cmd(settings: Settings) -> str | None:
+    """Locate the Tesseract OCR executable across config, PATH, and standard Windows install paths."""
+    configured = (settings.tesseract_cmd or "").strip()
+    if configured:
+        if Path(configured).is_file():
+            return configured
+        found = shutil.which(configured)
+        if found:
+            return found
+
+    on_path = shutil.which("tesseract")
+    if on_path:
+        return on_path
+
+    candidates = [
+        Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+        Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+        Path.home() / "AppData" / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+        Path.home() / "AppData" / "Local" / "Tesseract-OCR" / "tesseract.exe",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _prepare_prescription_image_for_tesseract(prepared_bytes: bytes) -> Image.Image:
+    """Convert a validated prescription photo to high-contrast grayscale suitable for Tesseract OCR."""
+    with Image.open(BytesIO(prepared_bytes)) as raw_img:
+        img = ImageOps.exif_transpose(raw_img).convert("L")
+        if img.width < 1600:
+            scale = min(2.5, 1600.0 / max(1, img.width))
+            new_size = (max(1, int(img.width * scale)), max(1, int(img.height * scale)))
+            img = img.resize(new_size, Image.Resampling.BICUBIC)
+        img = ImageOps.autocontrast(img, cutoff=1)
+        img = img.filter(ImageFilter.SHARPEN)
+        return img
+
+
+def _extract_lines_from_tesseract_data(data: dict[str, list[Any]]) -> list[tuple[str, float]]:
+    """Group pytesseract word-level output into (line_text, mean_confidence) tuples."""
+    texts = data.get("text") or []
+    confs = data.get("conf") or []
+    blocks = data.get("block_num") or []
+    pars = data.get("par_num") or []
+    lines = data.get("line_num") or []
+
+    grouped: dict[tuple[int, int, int], tuple[list[str], list[float]]] = {}
+    count = min(len(texts), len(confs), len(blocks), len(pars), len(lines))
+    for i in range(count):
+        word = str(texts[i]).strip()
+        if not word:
+            continue
+        key = (int(blocks[i]), int(pars[i]), int(lines[i]))
+        words_list, conf_list = grouped.setdefault(key, ([], []))
+        words_list.append(word)
+        try:
+            conf_val = float(confs[i])
+        except (TypeError, ValueError):
+            conf_val = -1.0
+        if conf_val >= 0:
+            conf_list.append(conf_val)
+
+    result: list[tuple[str, float]] = []
+    for words_list, conf_list in grouped.values():
+        line_text = " ".join(words_list).strip()
+        if not line_text:
+            continue
+        mean_conf = sum(conf_list) / len(conf_list) if conf_list else 0.0
+        result.append((line_text, mean_conf))
+    return result
+
+
+def _normalize_strength_token(raw_strength: str) -> str:
+    collapsed = " ".join(raw_strength.split())
+    parts = []
+    for part in collapsed.split("+"):
+        cleaned = re.sub(r"(\d)\s+(mg|mcg|ug|g|gm|ml|iu|%)\b", r"\1\2", part.strip(), flags=re.IGNORECASE)
+        parts.append(cleaned)
+    return " + ".join(part for part in parts if part)
+
+
+def parse_prescription_ocr_lines(lines: list[tuple[str, float]]) -> list[PrescriptionMedicine]:
+    """Parse Tesseract OCR lines into editable PrescriptionMedicine rows without guessing."""
+    medicines: list[PrescriptionMedicine] = []
+
+    for raw_line, mean_conf in lines:
+        line = " ".join(raw_line.split()).strip()
+        if not line or sum(ch.isalpha() for ch in line) < 2:
+            continue
+        if _HEADER_LINE_RE.match(line):
+            continue
+
+        line = _LIST_PREFIX_RE.sub("", line).strip()
+        line = _RX_PREFIX_RE.sub("", line).strip()
+        if not line or _HEADER_LINE_RE.match(line):
+            continue
+
+        has_form = False
+        form_match = _FORM_PREFIX_RE.match(line)
+        if form_match:
+            has_form = True
+            line = line[form_match.end() :].strip()
+
+        if not line or sum(ch.isalpha() for ch in line) < 2:
+            continue
+
+        strength_match = _STRENGTH_RE.search(line)
+        instr_match = _INSTRUCTIONS_RE.search(line)
+
+        strength: str | None = None
+        instructions: str | None = None
+
+        if strength_match and (not instr_match or strength_match.start() <= instr_match.start()):
+            name_part = line[: strength_match.start()].strip(" -:;,.")
+            strength = _normalize_strength_token(strength_match.group(0))
+            tail = line[strength_match.end() :].strip(" -:;,")
+            if tail:
+                instructions = tail
+        elif instr_match:
+            name_part = line[: instr_match.start()].strip(" -:;,.")
+            tail = line[instr_match.start() :].strip(" -:;,")
+            instructions = tail or None
+        else:
+            name_part = line.strip(" -:;,.")
+
+        # Ignore non-medicine lines (e.g. clinic taglines or general advice) with no medicine signal.
+        has_brand_number = bool(re.search(r"\b[A-Za-z]{2,}\s+\d{1,4}\b", name_part))
+        if not (has_form or strength is not None or instr_match is not None or has_brand_number):
+            continue
+
+        clean_name = re.sub(r"[^A-Za-z0-9\s\+\-./]", "", name_part).strip()
+        name: str | None = clean_name if sum(ch.isalpha() for ch in clean_name) >= 2 else None
+
+        if name is None and strength is None and instructions is None:
+            continue
+
+        noisy = bool(_OCR_NOISE_RE.search(raw_line))
+        low_conf = 0.0 <= mean_conf < 65.0
+        unclear = name is None or strength is None or low_conf or noisy
+
+        medicines.append(
+            PrescriptionMedicine(
+                name=name,
+                strength=strength,
+                instructions=instructions,
+                unclear=unclear,
+            )
+        )
+
+    return medicines
+
+
+def parse_prescription_ocr_text(raw_text: str) -> list[PrescriptionMedicine]:
+    """Parse plain newline-separated prescription OCR text into editable rows."""
+    lines = [(line, 100.0) for line in raw_text.splitlines() if line.strip()]
+    return parse_prescription_ocr_lines(lines)
+
+
+def _run_tesseract_prescription_sync(
+    prepared_bytes: bytes,
+    tesseract_cmd: str,
+    timeout_seconds: float,
+) -> list[tuple[str, float]]:
+    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+    img = _prepare_prescription_image_for_tesseract(prepared_bytes)
+    try:
+        data = pytesseract.image_to_data(
+            img,
+            lang="eng",
+            config="--oem 3 --psm 6",
+            output_type=pytesseract.Output.DICT,
+            timeout=timeout_seconds,
+        )
+    except RuntimeError as exc:
+        raise ScanError(
+            504,
+            "Prescription scan timed out. Please try again or type the medicine name.",
+        ) from exc
+    except pytesseract.TesseractNotFoundError as exc:
+        raise ScanError(
+            503,
+            "Tesseract OCR is not installed on the server. Install tesseract-ocr or use typed search.",
+        ) from exc
+    except pytesseract.TesseractError as exc:
+        logger.warning("Tesseract OCR failed: %s", type(exc).__name__)
+        raise ScanError(
+            502,
+            "Could not read prescription image with OCR. Please try again or type the medicine name.",
+        ) from exc
+
+    return _extract_lines_from_tesseract_data(data)
+
+
+async def _extract_prescription_tesseract(
+    prepared_bytes: bytes,
+    settings: Settings,
+) -> list[PrescriptionMedicine]:
+    tesseract_cmd = _resolve_tesseract_cmd(settings)
+    if not tesseract_cmd:
+        raise ScanError(
+            503,
+            "Tesseract OCR is not installed on the server. Install tesseract-ocr or configure GEMINI_API_KEY.",
+        )
+
+    lines = await asyncio.to_thread(
+        _run_tesseract_prescription_sync,
+        prepared_bytes,
+        tesseract_cmd,
+        settings.scan_timeout_seconds,
+    )
+    return parse_prescription_ocr_lines(lines)
+
+
 async def extract_prescription_info(
     raw_bytes: bytes,
     settings: Settings,
 ) -> list[PrescriptionMedicine]:
-    """Validate prescription photo bytes and extract medicine list without guessing or dosage advice."""
-    raw_text = await _run_vision_prompt(raw_bytes, settings, _PRESCRIPTION_PROMPT)
-    return parse_prescription_json(raw_text)
+    """Validate prescription photo bytes and extract medicine list using Tesseract OCR (or configured mode)."""
+    prepared_bytes, mime_type = validate_and_prepare_image(raw_bytes, settings.scan_max_bytes)
+    engine = (settings.prescription_ocr_engine or "tesseract").strip().lower()
+
+    if engine == "vision":
+        if settings.gemini_api_key:
+            raw_text = await _call_gemini_vision(prepared_bytes, mime_type, settings, prompt=_PRESCRIPTION_PROMPT)
+        elif settings.openai_api_key:
+            raw_text = await _call_openai_vision(prepared_bytes, mime_type, settings, prompt=_PRESCRIPTION_PROMPT)
+        else:
+            raise ScanError(
+                503,
+                "Vision API key is not configured. Set GEMINI_API_KEY in backend/.env or use typed search.",
+            )
+        return parse_prescription_json(raw_text)
+
+    if engine == "hybrid":
+        has_vision_key = bool(settings.gemini_api_key or settings.openai_api_key)
+        try:
+            medicines = await _extract_prescription_tesseract(prepared_bytes, settings)
+            if medicines or not has_vision_key:
+                return medicines
+        except ScanError as exc:
+            if exc.status_code != 503 or not has_vision_key:
+                raise
+        if settings.gemini_api_key:
+            raw_text = await _call_gemini_vision(prepared_bytes, mime_type, settings, prompt=_PRESCRIPTION_PROMPT)
+        else:
+            raw_text = await _call_openai_vision(prepared_bytes, mime_type, settings, prompt=_PRESCRIPTION_PROMPT)
+        return parse_prescription_json(raw_text)
+
+    return await _extract_prescription_tesseract(prepared_bytes, settings)

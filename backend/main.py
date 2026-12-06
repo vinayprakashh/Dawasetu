@@ -28,6 +28,7 @@ from matcher import (
     search_kendras,
 )
 from scanner import ScanError, extract_prescription_info, extract_strip_info
+from stock import init_stock_db, router as stock_router
 
 
 @asynccontextmanager
@@ -39,6 +40,7 @@ async def lifespan(_app: FastAPI):
         load_generics(settings.generics_path)
         load_kendras(settings.kendras_path)
         load_verified_brand_ids(settings.verified_brands_path)
+        init_stock_db(kendras_path=settings.kendras_path, generics_path=settings.generics_path)
     except Exception:
         # Keep app importable even in isolated test contexts with custom CSV paths.
         pass
@@ -70,6 +72,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(stock_router)
 
 
 class SavingsItemRequest(BaseModel):

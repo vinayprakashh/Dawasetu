@@ -11,8 +11,10 @@ import { TRANSLATIONS } from './i18n'
 import ConfirmMedicine from './components/ConfirmMedicine'
 import HomeScan from './components/HomeScan'
 import KendraList from './components/KendraList'
+import KendraOwner from './components/KendraOwner'
 import MedicineGuide from './components/MedicineGuide'
 import NotFound from './components/NotFound'
+import OrderTracking from './components/OrderTracking'
 import PrescriptionReview from './components/PrescriptionReview'
 import SavingsModal from './components/SavingsModal'
 import { stopSpeaking } from './utils/speak'
@@ -42,7 +44,9 @@ function readInitialBasket() {
 
 export default function App() {
   const [lang, setLang] = useState(readInitialLang)
-  const [screen, setScreen] = useState('home')
+  const [screen, setScreen] = useState(() =>
+    typeof window !== 'undefined' && window.location.pathname === '/kendra' ? 'kendra-owner' : 'home',
+  )
   const [previousScreenBeforeKendras, setPreviousScreenBeforeKendras] = useState('home')
   const [openManualOnHome, setOpenManualOnHome] = useState(false)
 
@@ -71,6 +75,8 @@ export default function App() {
     items: [],
   })
   const [savingsModalOpen, setSavingsModalOpen] = useState(false)
+  const [activeOrder, setActiveOrder] = useState(null)
+  const [activeOrderKendraName, setActiveOrderKendraName] = useState('')
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en
 
@@ -311,6 +317,15 @@ export default function App() {
     setScreen('kendras')
   }
 
+  const handleOrderCreated = (order, kendra) => {
+    setActiveOrder(order)
+    setActiveOrderKendraName(kendra?.name || '')
+    setScreen('order')
+  }
+
+  const activeGenericId =
+    result?.generic_id ?? result?.generic?.id ?? selectedCandidate?.generic_id ?? selectedCandidate?.id ?? ''
+
   return (
     <>
       {screen === 'home' ? (
@@ -324,6 +339,10 @@ export default function App() {
           onScanPrescriptionFile={handleScanPrescriptionFile}
           onSearchQuery={(q) => handleSearchQuery(q, 'home')}
           onOpenKendras={() => openKendrasFrom('home')}
+          onOpenKendraAdmin={() => {
+            window.history.pushState({}, '', '/kendra')
+            setScreen('kendra-owner')
+          }}
           isLoading={isLoading}
           loadingMode={loadingMode}
           errorMessage={visibleErrorMessage}
@@ -380,7 +399,21 @@ export default function App() {
           isSavedInBasket={isSavedInBasket}
           onToggleBasketItem={handleToggleBasketItem}
           onOpenKendras={() => openKendrasFrom('guide')}
+          onOrderCreated={handleOrderCreated}
           onBack={() => (candidates.length > 0 ? setScreen('confirm') : goHome(false))}
+          onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      {screen === 'order' && activeOrder ? (
+        <OrderTracking
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          initialOrder={activeOrder}
+          kendraName={activeOrderKendraName}
+          medicineResult={result}
+          onBack={() => (result ? setScreen('guide') : goHome(false))}
           onHome={() => goHome(false)}
         />
       ) : null}
@@ -407,8 +440,21 @@ export default function App() {
           lang={lang}
           onLangChange={handleLangChange}
           t={t}
+          activeGenericId={activeGenericId}
           onBack={() => setScreen(previousScreenBeforeKendras)}
           onHome={() => goHome(false)}
+        />
+      ) : null}
+
+      {screen === 'kendra-owner' ? (
+        <KendraOwner
+          lang={lang}
+          onLangChange={handleLangChange}
+          t={t}
+          onHome={() => {
+            window.history.pushState({}, '', '/')
+            goHome(false)
+          }}
         />
       ) : null}
 

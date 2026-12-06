@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
   addAllKendraStock,
+  decideKendraOrder,
   getGenericsStockForKendra,
+  getKendraOrders,
   searchKendras,
   searchMedicines,
   setStock,
@@ -13,6 +15,7 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
   const [kendras, setKendras] = useState([])
   const [kendraId, setKendraId] = useState('1')
   const [items, setItems] = useState([])
+  const [orders, setOrders] = useState([])
   const [totalMedicines, setTotalMedicines] = useState(0)
   const [matchedMedicines, setMatchedMedicines] = useState(0)
   const [searchTerm, setSearchTerm] = useState('')
@@ -61,6 +64,34 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
     }, 150)
     return () => clearTimeout(timer)
   }, [kendraId, adminPin, searchTerm])
+
+  useEffect(() => {
+    if (!adminPin || !kendraId) return
+    const pollOrders = () => {
+      getKendraOrders(kendraId, adminPin)
+        .then((list) => {
+          if (Array.isArray(list)) setOrders(list)
+        })
+        .catch(() => {})
+    }
+    pollOrders()
+    const timer = setInterval(pollOrders, 3000)
+    return () => clearInterval(timer)
+  }, [kendraId, adminPin])
+
+  const handleOrderDecision = async (orderId, action) => {
+    try {
+      const resp = await decideKendraOrder(orderId, action, adminPin)
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: resp.status } : o)),
+      )
+      if (action === 'reject') {
+        loadKendraStock(searchTerm)
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   const adjustQty = async (gid, nextQtyRaw) => {
     const nextQty = Math.max(0, Number(nextQtyRaw) || 0)
@@ -211,6 +242,62 @@ export default function KendraOwner({ lang, onLangChange, t, onHome }) {
             ))}
           </select>
         </div>
+
+        {/* Incoming Order Requests (Live • 3s) */}
+        <section className="rounded-lg bg-surface border-2 border-primary p-4 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-title text-title-md text-on-surface">Incoming Order Requests</h2>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-container text-on-emerald-container font-label text-label-sm">
+              Live • 3s
+            </span>
+          </div>
+          {orders.length === 0 ? (
+            <p className="font-body text-label-md text-on-surface-variant">
+              No order requests yet for this Kendra.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {orders.map((o) => (
+                <div
+                  key={o.id}
+                  className="rounded-md bg-surface-container-low border border-outline-variant p-3 flex flex-col gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-label text-label-md text-on-surface truncate">
+                        Order #{o.id} • Qty {o.qty}
+                      </p>
+                      <p className="font-body text-label-sm text-on-surface-variant truncate">
+                        {o.generic_id.replace(/\|/g, ' • ')}
+                      </p>
+                      <p className="font-mono text-label-sm text-on-surface">
+                        OTP: {o.otp} • Status: {o.status}
+                      </p>
+                    </div>
+                  </div>
+                  {o.status !== 'rejected' && o.status !== 'delivered' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOrderDecision(o.id, 'accept')}
+                        className="min-h-10 px-3 py-1.5 rounded-md bg-emerald-container text-on-emerald-container border border-primary font-label text-label-sm"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOrderDecision(o.id, 'reject')}
+                        className="min-h-10 px-3 py-1.5 rounded-md bg-error-container text-on-error-container border border-error font-label text-label-sm"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Search Bar (filters local generics + searches catalog to add any medicine) */}
         <form onSubmit={handleSearchCatalog} className="flex gap-2">

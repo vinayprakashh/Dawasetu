@@ -434,7 +434,7 @@ def get_order(order_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Order not found.")
 
     elapsed = max(0.0, time.time() - float(row["created_at"]))
-    status = compute_order_status(elapsed)
+    status = "rejected" if row["status"] == "rejected" else compute_order_status(elapsed)
     return {
         "id": row["id"],
         "kendra_id": row["kendra_id"],
@@ -445,3 +445,92 @@ def get_order(order_id: str) -> dict[str, Any]:
         "eta_min": int(row["eta_min"]),
         "created_at": float(row["created_at"]),
     }
+
+
+@router.get("/kendras/{kendra_id}/orders")
+def list_kendra_orders(
+    kendra_id: str,
+    x_kendra_admin_pin: str = Header(default=""),
+) -> list[dict[str, Any]]:
+    if x_kendra_admin_pin.strip() != _admin_pin():
+        raise HTTPException(status_code=401, detail="Kendra admin authentication required.")
+    db_path = _ensure_db()
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, kendra_id, generic_id, qty, otp, status, created_at, eta_min
+            FROM orders
+            WHERE kendra_id = ?
+            ORDER BY created_at DESC
+            LIMIT 20
+            """,
+            (kendra_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    now = time.time()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        elapsed = max(0.0, now - float(row["created_at"]))
+        status = "rejected" if row["status"] == "rejected" else compute_order_status(elapsed)
+        result.append(
+            {
+                "id": row["id"],
+                "kendra_id": row["kendra_id"],
+                "generic_id": row["generic_id"],
+                "qty": int(row["qty"]),
+                "otp": row["otp"],
+                "status": status,
+                "eta_min": int(row["eta_min"]),
+                "created_at": float(row["created_at"]),
+            }
+        )
+    return result
+
+
+class OrderDecisionRequest(BaseModel):
+    action: str = Field(..., pattern="^(accept|reject)$")
+
+
+@router.post("/orders/{order_id}/decision")
+def decide_order(
+    order_id: str,
+    payload: OrderDecisionRequest,
+    x_kendra_admin_pin: str = Header(default=""),
+) -> dict[str, Any]:
+    if x_kendra_admin_pin.strip() != _admin_pin():
+        raise HTTPException(status_code=401, detail="Kendra admin authentication required.")
+    db_path = _ensure_db()
+    now = time.time()
+    conn = _connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT id, kendra_id, generic_id, qty, status FROM orders WHERE id = ?",
+            (order_id,),
+        ).fetchone()
+        if row is None:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Order not found.")
+
+        next_status = "accepted" if payload.action == "accept" else "rejected"
+        if payload.action == "reject" and row["status"] != "rejected":
+            conn.execute(
+                """
+                UPDATE stock SET qty = qty + ?, updated_at = ?
+                WHERE kendra_id = ? AND generic_id = ?
+                """,
+                (int(row["qty"]), now, row["kendra_id"], row["generic_id"]),
+            )
+        conn.execute("UPDATE orders SET status = ? WHERE id = ?", (next_status, order_id))
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return {"id": order_id, "status": next_status}

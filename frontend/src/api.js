@@ -186,3 +186,20 @@ export function createOrder({ kendra_id, generic_id, qty = 1 }) {
 export function getOrder(orderId) {
   return requestJson(`/orders/${encodeURIComponent(orderId)}`)
 }
+
+export function getKendraOrders(kendraId, adminPin = '') {
+  return requestJson(`/kendras/${encodeURIComponent(kendraId)}/orders`, {
+    headers: { 'x-kendra-admin-pin': adminPin },
+  })
+}
+
+export function decideKendraOrder(orderId, action, adminPin = '') {
+  return requestJson(`/orders/${encodeURIComponent(orderId)}/decision`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-kendra-admin-pin': adminPin,
+    },
+    body: JSON.stringify({ action }),
+  })
+}

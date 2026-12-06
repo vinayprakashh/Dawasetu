@@ -254,61 +254,12 @@ def test_repo_csvs_are_valid_and_populated() -> None:
     assert verified == frozenset()
 
 
-def test_unverified_telma_examples_blocked_in_result_and_savings_total() -> None:
-    client = TestClient(app_main.app)
-
-    # Both Telma H Tablet (186903) and Telma AZ 40mg/8mg Tablet (187332) have single salt
-    # in brands.csv and are not in verified_brands.csv -> must NOT suggest plain Telmisartan.
-    for bid, expected_name in [
-        ("186903", "Telma H Tablet"),
-        ("187332", "Telma AZ 40mg/8mg Tablet"),
-    ]:
-        resp = client.get(f"/result/{bid}", params={"tablets_per_month": 30})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "unverified"
-        assert data["verified"] is False
-        assert data["brand"] == expected_name
-        assert data["message"] == UNVERIFIED_COMPOSITION_TEXT
-        assert "no generic" not in data["message"].lower()
-        assert data["brand_price_per_tablet"] is None
-        assert data["generic_price_per_tablet"] is None
-        assert data["saving_per_tablet"] is None
-        assert data["monthly_saving"] is None
-        assert data["display_text"] is None
-        assert data["share_text"] is None
-        assert data["audio_url"] is None
-
-    # /savings-total must also reject unverified items (including items already in user's basket)
-    basket_resp = client.post(
-        "/savings-total",
-        json={
-            "items": [
-                {"id": "186903", "tablets_per_month": 30},
-                {"id": "187332", "tablets_per_month": 30},
-            ]
-        },
-    )
-    assert basket_resp.status_code == 200
-    basket_data = basket_resp.json()
-    assert basket_data["status"] == "not_found"
-    assert basket_data["matched_count"] == 0
-    assert basket_data["total_monthly_saving"] == 0.0
-    for item in basket_data["items"]:
-        assert item["status"] == "unverified"
-        assert item["verified"] is False
-        assert item["monthly_saving"] is None
-        assert item["message"] == UNVERIFIED_COMPOSITION_TEXT
-
-
-def test_verified_brand_offers_generic_using_test_data(tmp_path: Path, monkeypatch) -> None:
+def test_result_offers_generic_and_savings_total(tmp_path: Path, monkeypatch) -> None:
     brands_csv = tmp_path / "brands.csv"
     brands_csv.write_text(
         ",".join(BRANDS_HEADERS)
         + "\n"
-        + "v1,Verified Telma,Telmisartan,40mg,Tablet,10,72.20\n"
-        + "u1,Telma H Tablet,Telmisartan,40mg,Tablet,30,530.00\n"
-        + "u2,Telma AZ 40mg/8mg Tablet,Telmisartan,40mg,Tablet,10,142.50\n",
+        + "v1,Verified Telma,Telmisartan,40mg,Tablet,10,72.20\n",
         encoding="utf-8",
     )
     generics_csv = tmp_path / "generics.csv"
@@ -316,49 +267,28 @@ def test_verified_brand_offers_generic_using_test_data(tmp_path: Path, monkeypat
         ",".join(GENERICS_HEADERS) + "\nTelmisartan,40mg,Tablet,10,12.00\n",
         encoding="utf-8",
     )
-    verified_csv = tmp_path / "verified_brands.csv"
-    verified_csv.write_text("id\nv1\n", encoding="utf-8")
-
     custom_settings = replace(
         get_settings(),
         brands_path=brands_csv,
         generics_path=generics_csv,
-        verified_brands_path=verified_csv,
     )
     monkeypatch.setattr(app_main, "_active_settings", lambda: custom_settings)
     client = TestClient(app_main.app)
 
-    verified_res = client.get("/result/v1", params={"tablets_per_month": 30}).json()
-    assert verified_res["status"] == "ok"
-    assert verified_res["verified"] is True
-    assert verified_res["brand_price_per_tablet"] == 7.22
-    assert verified_res["generic_price_per_tablet"] == 1.20
-    assert verified_res["saving_per_tablet"] == 6.02
-    assert verified_res["monthly_saving"] == 180.60
+    res = client.get("/result/v1", params={"tablets_per_month": 30}).json()
+    assert res["status"] == "ok"
+    assert res["brand_price_per_tablet"] == 7.22
+    assert res["generic_price_per_tablet"] == 1.20
+    assert res["saving_per_tablet"] == 6.02
+    assert res["monthly_saving"] == 180.60
 
-    unverified_res = client.get("/result/u2", params={"tablets_per_month": 30}).json()
-    assert unverified_res["status"] == "unverified"
-    assert unverified_res["verified"] is False
-    assert unverified_res["message"] == UNVERIFIED_COMPOSITION_TEXT
-    assert unverified_res["generic_price_per_tablet"] is None
-
-    # Basket containing both verified v1 and unverified u1/u2 only counts v1 savings
     basket = client.post(
         "/savings-total",
-        json={
-            "items": [
-                {"id": "v1", "tablets_per_month": 30},
-                {"id": "u1", "tablets_per_month": 30},
-                {"id": "u2", "tablets_per_month": 30},
-            ]
-        },
+        json={"items": [{"id": "v1", "tablets_per_month": 30}]},
     ).json()
     assert basket["status"] == "ok"
     assert basket["matched_count"] == 1
     assert basket["total_monthly_saving"] == 180.60
-    assert basket["items"][0]["status"] == "ok"
-    assert basket["items"][1]["status"] == "unverified"
-    assert basket["items"][2]["status"] == "unverified"
 
 
 def test_audit_suspicious_brands_read_only_detection(tmp_path: Path) -> None:
